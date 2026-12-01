@@ -120,3 +120,34 @@ export function hapoalimAccountRows(): Row[] {
     [d(2026, 10, 1), "bit העברת כסף", null, 1010, 80, "", -1670.38, d(2026, 10, 1), "חבר בדיוני", null],
   ];
 }
+
+/** Cal "charges" export (פירוט חיובים): title with billing date and total, deal vs charge amount, Cal's own sector column. */
+export function calChargesRows(): Row[] {
+  return [
+    ["פירוט עסקאות לחשבון הפועלים 111-11111 לכרטיס דיינרס מסטרקארד משולב המסתיים ב-1234"],
+    [null],
+    ["עסקאות לחיוב ב-10/12/2026: 1,617.50 ₪"],
+    ["תאריך\r\nעסקה", "שם בית עסק", "סכום\r\nעסקה", "סכום\r\nחיוב", "סוג\r\nעסקה", "ענף", "הערות"],
+    [d(2026, 11, 30), "SYNTH AI SUB", 20, 66.96, "רגילה", "תקשורת ומחשבים", null],
+    [d(2026, 11, 27), "חנות בגדים בדיונית", 1000, 500, "תשלומים", "אופנה", "תשלום 1 מתוך 2"],
+    [d(2026, 11, 20), "מכולת בדיונית", 50.54, 50.54, "רגילה", null, null],
+    [d(2026, 10, 27), "רהיטים בדיוניים", 2000, 1000, "תשלומים", "ריהוט", "תשלום 2 מתוך 2"],
+    [null, null, null, null, null, null, null],
+    ["את המידע המלא על כל עסקה אפשר למצוא באתר", null, null, null, null, null, null],
+  ];
+}
+
+/** Isracard statement with a total line and an off-cycle cash withdrawal. */
+export function isracardWithCashRows(): Row[] {
+  const rows = isracardRows();
+  const legal = rows.splice(rows.length - 2, 2);
+  rows.push(
+    [null, 'סה"כ לחיוב החודש בכרטיס בש"ח', null, null, 999.99, "₪", null, null],
+    [null],
+    ["עסקאות בחיוב מחוץ למועד"],
+    ["תאריך רכישה", "שם בית עסק", "סכום עסקה", "מטבע עסקה", "סכום חיוב", "מטבע חיוב", "מס' שובר", "פירוט נוסף", "חיוב בחשבון הבנק"],
+    ["15.11.26", "משיכת מזומנים", 1000, "₪", 1000, "₪", "100000009", "", "16.11.26"],
+    ...legal,
+  );
+  return rows;
+}

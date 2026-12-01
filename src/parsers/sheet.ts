@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import * as XLSX from "xlsx";
 
 export type Cell = string | number | Date | null;
@@ -17,7 +18,9 @@ export function normalizeCell(v: unknown): Cell {
 
 /** Reads the first sheet (or a named one) into normalized rows. Dates stay raw Excel serials: SheetJS cellDates shifts days under DST. */
 export function readRows(input: string | Buffer | Uint8Array, sheetName?: string): Row[] {
-  const wb = typeof input === "string" ? XLSX.readFile(input, { cellDates: false }) : XLSX.read(input, { type: "buffer", cellDates: false });
+  // Read bytes ourselves: XLSX.readFile exists under vitest but not under plain Node ESM (CJS interop).
+  const bytes = typeof input === "string" ? readFileSync(input) : input;
+  const wb = XLSX.read(bytes, { type: "buffer", cellDates: false });
   const name = sheetName ?? wb.SheetNames[0];
   if (!name) return [];
   const ws = wb.Sheets[name];

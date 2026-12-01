@@ -3,7 +3,7 @@ import type { ParseResult, Transaction, TxnKind } from "./types.js";
 
 /** Bank Hapoalim "previous charges" export for the bank-issued card: several sections (ILS, ILS variant, USD, EUR). */
 export function isHapoalimCard(rows: Row[]): boolean {
-  const titled = rows.slice(0, 5).some((r) => r.some((c) => typeof c === "string" && c.includes("חיובים קודמים")));
+  const titled = rows.slice(0, 5).some((r) => r.some((c) => typeof c === "string" && /חיובים (קודמים|קרובים)/.test(c)));
   return titled && rows.some((r) => headerKey(r[0] ?? null) === "שם כרטיס" && r.map(headerKey).includes("שם בית עסק"));
 }
 
@@ -26,11 +26,11 @@ export function parseHapoalimCard(rows: Row[]): ParseResult {
 
   const transactions: Transaction[] = [];
   let account = "card";
-  // Summary block: header "שם כרטיס | חיוב קודם | חיוב לתאריך", next row holds the statement total the bank settled.
+  // Summary block: header "שם כרטיס | חיוב קודם or חיוב קרוב | חיוב לתאריך", next row holds the statement total the bank settled.
   let statementTotal: number | null = null;
-  const summaryIdx = rows.findIndex((r) => headerKey(r[0] ?? null) === "שם כרטיס" && r.map(headerKey).includes("חיוב קודם"));
+  const summaryIdx = rows.findIndex((r) => headerKey(r[0] ?? null) === "שם כרטיס" && r.map(headerKey).some((k) => k === "חיוב קודם" || k === "חיוב קרוב"));
   if (summaryIdx >= 0) {
-    const c = findColumn(rows[summaryIdx]!, "חיוב קודם");
+    const c = findColumn(rows[summaryIdx]!, "חיוב קודם", "חיוב קרוב");
     statementTotal = num(rows[summaryIdx + 1] ?? [], c);
   }
   for (const h of headerIdxs) {

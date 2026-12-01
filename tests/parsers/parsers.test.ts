@@ -107,3 +107,33 @@ describe("hapoalim account", () => {
     expect(text).not.toContain(SYNTH_ACCOUNT);
   });
 });
+
+describe("layouts seen in the November exports", () => {
+  it("Cal charges export: uses the charged amount, keeps the deal amount, reads billing date and total from the title", async () => {
+    const { calChargesRows } = await import("../fixtures/synthetic-exports.js");
+    const r = parseExport(rowsToXlsx(calChargesRows()));
+    expect(r.source).toBe("cal");
+    expect(r.statementTotal).toBe(1617.5);
+    expect(r.transactions.map((t) => [t.amount, t.originalAmount, t.kind])).toEqual([
+      [66.96, 20, "purchase"],
+      [500, 1000, "installment"],
+      [50.54, null, "purchase"],
+      [1000, 2000, "installment"],
+    ]);
+    expect(r.transactions.every((t) => t.billingDate === "2026-12-10")).toBe(true);
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("Isracard: skips the statement total line and types the off-cycle cash withdrawal", async () => {
+    const { isracardWithCashRows } = await import("../fixtures/synthetic-exports.js");
+    const r = parseExport(rowsToXlsx(isracardWithCashRows()));
+    expect(r.transactions.some((t) => t.merchant.startsWith("סה"))).toBe(false);
+    const cash = r.transactions.find((t) => t.merchant === "משיכת מזומנים");
+    expect(cash).toMatchObject({ kind: "cash_withdrawal", amount: 1000, date: "2026-11-15", billingDate: "2026-11-16" });
+  });
+
+  it("Hapoalim account: an ATM withdrawal is a cash withdrawal", async () => {
+    const { kindOfAction } = await import("../../src/parsers/index.js");
+    expect(kindOfAction("משיכה מבנקט", null, false)).toBe("cash_withdrawal");
+  });
+});

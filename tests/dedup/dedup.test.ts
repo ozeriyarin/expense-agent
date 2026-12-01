@@ -47,6 +47,14 @@ describe("dedup (v2-parsers criterion 8)", () => {
     expect(dedup([settle(1000, 1)]).stats.questions).toBe(0); // no statements known: accept silently
   });
 
+  it("treats a bank debit that settles an off-cycle card charge (cash withdrawal) as a settlement, with no question", () => {
+    const cash = tx({ source: "isracard", account: "7044", kind: "cash_withdrawal", merchant: "משיכת מזומנים", amount: 1000, date: "2026-11-15", billingDate: "2026-11-16", row: 1 });
+    const bank = tx({ source: "hapoalim_account", account: "account", kind: "card_settlement", merchant: 'ישראכרט בע"מ', amount: 1000, date: "2026-11-16", row: 2 });
+    const r = dedup([cash, bank], { statementTotals: [{ source: "isracard", total: 802.93 }] });
+    expect(r.stats.questions).toBe(0);
+    expect(r.rows.map((x) => [x.kind, x.excluded])).toEqual([["cash_withdrawal", false], ["card_settlement", true]]);
+  });
+
   it("reports validation problems by row without dropping the row", () => {
     const r = dedup([tx({ date: "3/10/2026", amount: Number.NaN, merchant: " " })]);
     expect(r.rows).toHaveLength(1);

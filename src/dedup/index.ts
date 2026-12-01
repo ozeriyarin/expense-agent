@@ -62,8 +62,22 @@ function key(t: Transaction): string {
   return [t.source, t.account, t.date, t.amount.toFixed(2), t.merchant.trim().toLowerCase()].join("|");
 }
 
-function settlementQuestion(t: Transaction, totals: StatementTotal[]): Question | null {
+const DAY_MS = 86_400_000;
+
+/** An off-cycle card charge (e.g. a cash withdrawal) is settled by its own bank debit: same amount, billed within a day. */
+function matchesOffCycleCharge(t: Transaction, cardRows: readonly Transaction[], source: Source | null): boolean {
+  return cardRows.some(
+    (c) =>
+      c.source === source &&
+      c.billingDate !== null &&
+      Math.abs(c.amount - t.amount) <= SETTLEMENT_TOLERANCE &&
+      Math.abs(Date.parse(c.billingDate) - Date.parse(t.date)) <= DAY_MS,
+  );
+}
+
+function settlementQuestion(t: Transaction, totals: StatementTotal[], cardRows: readonly Transaction[]): Question | null {
   const source = settlementSource(t.merchant);
+  if (matchesOffCycleCharge(t, cardRows, source)) return null;
   const own = totals.filter((s) => s.source === source);
   if (own.length === 0) return null; // no statement of that card to compare with: accept silently
   if (own.some((s) => Math.abs(s.total - t.amount) <= SETTLEMENT_TOLERANCE)) return null;
@@ -81,6 +95,7 @@ function settlementQuestion(t: Transaction, totals: StatementTotal[]): Question 
  */
 export function dedup(transactions: readonly Transaction[], options: DedupOptions = {}): DedupResult {
   const totals = options.statementTotals ?? [];
+  const cardRows = transactions.filter((t) => t.source !== "hapoalim_account");
   const problems: string[] = [];
   const posted = new Set<string>();
   for (const t of transactions) if (t.kind !== "pending") posted.add(key(t));
@@ -99,7 +114,7 @@ export function dedup(transactions: readonly Transaction[], options: DedupOption
     if (t.kind === "card_settlement") {
       excludedReason = "card_settlement";
       settlements++;
-      question = settlementQuestion(t, totals);
+      question = settlementQuestion(t, totals, cardRows);
       if (question) questions++;
     } else if (t.kind === "pending" && posted.has(k)) {
       excludedReason = "pending_duplicate";

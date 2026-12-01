@@ -16,6 +16,7 @@ export function kindOfAction(action: string | null, purpose: string | null, isCr
   const a = action ?? "";
   if (CARD_SETTLEMENT.test(a)) return "card_settlement";
   if (/שיק/.test(a)) return "check";
+  if (/משיכה מבנקט|משיכת מזומנים/.test(a)) return "cash_withdrawal";
   if (/bit/i.test(a)) return "bit";
   if (/משכורת/.test(purpose ?? "") || /משכורת/.test(a)) return "salary";
   if (/העברה|הפקדה/.test(a)) return "transfer";

@@ -42,6 +42,7 @@ function statementTotalFrom(rows: Row[]): number | null {
 
 function kindOf(details: string | null, merchant: string, amount: number, hasDate: boolean): TxnKind {
   if (amount < 0) return "refund";
+  if (/משיכת מזומנים/.test(merchant)) return "cash_withdrawal";
   if (!hasDate || /דמי כרטיס|עמלה/.test(merchant)) return "fee";
   if (details?.includes("הוראת קבע")) return "standing_order";
   if (details?.includes("תשלום")) return "installment";
@@ -82,6 +83,7 @@ export function parseIsracard(rows: Row[]): ParseResult {
       if (isBlank(row)) break;
       if (headerKey(row[0] ?? null) === "תאריך רכישה") break;
       const merchant = str(row, cMerchant);
+      if (merchant && /^סה["״]?כ/.test(merchant)) continue; // statement total line, not a transaction
       const date = isoDate(row[cDate] ?? null);
       const charge = num(row, cCharge);
       const amount = num(row, cAmount);
