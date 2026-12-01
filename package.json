@@ -32,6 +32,7 @@
     "@opentelemetry/context-async-hooks": "^3.1.1",
     "@opentelemetry/sdk-trace": "^3.1.1",
     "exceljs": "^4.4.0",
+    "fflate": "^0.8.3",
     "p-limit": "^7.3.3",
     "xlsx": "^0.18.5",
     "zod": "^4.6.7"

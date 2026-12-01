@@ -1,0 +1,114 @@
+import { strToU8, unzipSync, zipSync } from "fflate";
+import * as XLSX from "xlsx";
+import { describe, expect, it } from "vitest";
+import { formulaOf, planMonth, type SheetSnapshot } from "../../src/export/month-sheet.js";
+import { editSheetXml, editWorkbookCells, forceRecalcOnLoad } from "../../src/export/xlsx-cells.js";
+
+function workbookWithChart(): Uint8Array {
+  const ws = XLSX.utils.aoa_to_sheet([
+    ["label", "", "amount"],
+    ["שכר דירה", "", 0],
+    ["רשמו הוצאה בלחיצה", "", 0],
+  ]);
+  ws["C4"] = { t: "n", f: "SUM(C2:C3)", v: 0 };
+  ws["!ref"] = "A1:C4";
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["other"]]), "אוקטובר");
+  XLSX.utils.book_append_sheet(wb, ws, "נובמבר");
+  const base = unzipSync(new Uint8Array(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer));
+  base["xl/charts/chart1.xml"] = strToU8("<chart>keep me</chart>");
+  return zipSync(base);
+}
+
+describe("xlsx cell editor", () => {
+  it("writes labels and formulas into one sheet, keeps other parts, and forces recalculation", () => {
+    const before = workbookWithChart();
+    const after = editWorkbookCells(before, "נובמבר", [
+      { ref: "C2", kind: "formula", formula: "6300", cached: 6300 },
+      { ref: "A3", kind: "text", text: 'קחצ"ק & co' },
+      { ref: "C3", kind: "formula", formula: "169.5+250.25-120.35", cached: 299.4 },
+    ]);
+    const files = unzipSync(after);
+    expect(new TextDecoder().decode(files["xl/charts/chart1.xml"])).toBe("<chart>keep me</chart>");
+    expect(new TextDecoder().decode(files["xl/workbook.xml"])).toContain('fullCalcOnLoad="1"');
+    const wb = XLSX.read(after, { type: "buffer", cellFormula: true });
+    const ws = wb.Sheets["נובמבר"]!;
+    expect(ws["A3"]?.v).toBe('קחצ"ק & co');
+    expect(ws["C2"]?.f).toBe("6300");
+    expect(ws["C3"]?.f).toBe("169.5+250.25-120.35");
+    expect(ws["C4"]?.f).toBe("SUM(C2:C3)");
+    expect(wb.Sheets["אוקטובר"]?.["A1"]?.v).toBe("other");
+  });
+
+  it("keeps a cell's style, replaces self-closing cells, and inserts missing cells in column order", () => {
+    const xml = '<sheetData><row r="5"><c r="B5" s="3" t="s"><v>7</v></c><c r="D5" s="9"/></row></sheetData>';
+    const out = editSheetXml(xml, [
+      { ref: "B5", kind: "text", text: "x" },
+      { ref: "D5", kind: "formula", formula: "1+2", cached: 3 },
+      { ref: "C5", kind: "formula", formula: "4", cached: 4 },
+    ]);
+    expect(out).toBe('<sheetData><row r="5"><c r="B5" s="3" t="inlineStr"><is><t xml:space="preserve">x</t></is></c><c r="C5"><f>4</f><v>4</v></c><c r="D5" s="9"><f>1+2</f><v>3</v></c></row></sheetData>');
+    expect(() => editSheetXml(xml, [{ ref: "A9", kind: "text", text: "y" }])).toThrow(/row of A9/);
+  });
+
+  it("sets fullCalcOnLoad whether or not calcPr exists", () => {
+    expect(forceRecalcOnLoad('<workbook><calcPr calcId="1"/></workbook>')).toBe('<workbook><calcPr fullCalcOnLoad="1" calcId="1"/></workbook>');
+    expect(forceRecalcOnLoad("<workbook></workbook>")).toBe('<workbook><calcPr fullCalcOnLoad="1"/></workbook>');
+  });
+});
+
+describe("month sheet planner", () => {
+  const sheet: SheetSnapshot = {
+    D15: { label: "משכורת 1 - אבטחה" }, F15: { value: 0 },
+    D16: { label: "משכורת 2 - פיתוח" }, F16: { value: 0 },
+    D17: { label: "ביט" }, F17: { value: 0 },
+    D18: { label: "רשמו הכנסה בלחיצה" }, F18: { value: 0 },
+    H15: { label: "שכר דירה" }, J15: { value: 0 },
+    H16: { label: "ארנונה" }, J16: { value: 500 },
+    H17: { label: "גז" }, J17: { value: 0 },
+  };
+  const reference: SheetSnapshot = { D16: { label: "משכורת נילי" } };
+
+  it("uses matching rows, the reference month's row, free slots, then the last unused template row", () => {
+    const { edits, placements } = planMonth(
+      sheet,
+      [
+        { category: "הכנסות", subcategory: "ביט", amounts: [1021, 3000, 24] },
+        { category: "הכנסות", subcategory: "משכורת נילי", amounts: [8878.72] },
+        { category: "הכנסות", subcategory: "דמי אבטלה", amounts: [6171] },
+        { category: "דיור", subcategory: "שכר דירה", amounts: [6300] },
+        { category: "דיור", subcategory: "קניות לבית", amounts: [12, 43.4] },
+      ],
+      reference,
+    );
+    expect(placements.map((p) => [p.subcategory, p.row, p.how])).toEqual([
+      ["ביט", 17, "existing"],
+      ["משכורת נילי", 16, "renamed_like_reference"],
+      ["דמי אבטלה", 18, "free_slot"],
+      ["שכר דירה", 15, "existing"],
+      ["קניות לבית", 18, "free_slot"], // empty label row counts as free
+    ]);
+    expect(edits).toContainEqual({ ref: "F17", kind: "formula", formula: "1021+3000+24", cached: 4045 });
+    expect(edits).toContainEqual({ ref: "D16", kind: "text", text: "משכורת נילי" });
+    expect(edits.some((e) => e.ref === "J16")).toBe(false); // a row with a value is never touched
+  });
+
+  it("renames the last unused template row when the block has no free slot", () => {
+    const full: SheetSnapshot = {};
+    for (let r = 15; r <= 29; r++) {
+      full[`H${r}`] = { label: `תבנית ${r}` };
+      full[`J${r}`] = { value: r === 29 ? 10 : 0 };
+    }
+    const { placements } = planMonth(full, [{ category: "דיור", subcategory: "קניות לבית", amounts: [5] }]);
+    expect(placements[0]).toMatchObject({ row: 28, how: "renamed_unused", previousLabel: "תבנית 28" });
+  });
+
+  it("refuses unknown categories and rows that already hold a value", () => {
+    expect(() => planMonth(sheet, [{ category: "אחר", subcategory: "x", amounts: [1] }])).toThrow(/unknown categories/);
+    expect(() => planMonth(sheet, [{ category: "דיור", subcategory: "ארנונה", amounts: [1] }])).toThrow(/already has a value/);
+  });
+
+  it("writes refunds as minus components", () => {
+    expect(formulaOf([169.5, 250.25, -120.35])).toBe("169.5+250.25-120.35");
+  });
+});
