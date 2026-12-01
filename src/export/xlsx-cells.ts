@@ -50,6 +50,8 @@ export function editSheetXml(xml: string, edits: CellEdit[]): string {
       out = out.replace(cellRe, buildCell(edit.ref, existing[1] ?? "", edit));
       continue;
     }
+    // An empty row may be self-closing; open it first so the insert cannot run into the next row's body.
+    out = out.replace(new RegExp(`(<row r="${rowNumber(edit.ref)}"[^>]*?)\\s*/>`), "$1></row>");
     const rowRe = new RegExp(`(<row r="${rowNumber(edit.ref)}"[^>]*>)([\\s\\S]*?)(</row>)`);
     const row = rowRe.exec(out);
     if (!row) throw new Error(`row of ${edit.ref} not found`);
@@ -66,7 +68,9 @@ export function editSheetXml(xml: string, edits: CellEdit[]): string {
 export function forceRecalcOnLoad(workbookXml: string): string {
   if (/<calcPr\b[^>]*fullCalcOnLoad=/.test(workbookXml)) return workbookXml.replace(/fullCalcOnLoad="[^"]*"/, 'fullCalcOnLoad="1"');
   if (/<calcPr\b/.test(workbookXml)) return workbookXml.replace(/<calcPr\b/, '<calcPr fullCalcOnLoad="1"');
-  return workbookXml.replace("</workbook>", '<calcPr fullCalcOnLoad="1"/></workbook>');
+  // Schema order: calcPr follows sheets / definedNames and precedes elements like extLst.
+  const anchor = workbookXml.includes("</definedNames>") ? "</definedNames>" : "</sheets>";
+  return workbookXml.replace(anchor, `${anchor}<calcPr fullCalcOnLoad="1"/>`);
 }
 
 /**

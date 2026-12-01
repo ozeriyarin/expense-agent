@@ -53,7 +53,14 @@ describe("xlsx cell editor", () => {
 
   it("sets fullCalcOnLoad whether or not calcPr exists", () => {
     expect(forceRecalcOnLoad('<workbook><calcPr calcId="1"/></workbook>')).toBe('<workbook><calcPr fullCalcOnLoad="1" calcId="1"/></workbook>');
-    expect(forceRecalcOnLoad("<workbook></workbook>")).toBe('<workbook><calcPr fullCalcOnLoad="1"/></workbook>');
+    expect(forceRecalcOnLoad("<workbook><sheets/></sheets><extLst/></workbook>")).toBe('<workbook><sheets/></sheets><calcPr fullCalcOnLoad="1"/><extLst/></workbook>');
+  });
+
+  it("opens a self-closing empty row before inserting, without touching the next row", () => {
+    const xml = '<sheetData><row r="30" spans="1:26"/><row r="31"><c r="A31"><v>1</v></c></row></sheetData>';
+    expect(editSheetXml(xml, [{ ref: "Z30", kind: "formula", formula: "5", cached: 5 }])).toBe(
+      '<sheetData><row r="30" spans="1:26"><c r="Z30"><f>5</f><v>5</v></c></row><row r="31"><c r="A31"><v>1</v></c></row></sheetData>',
+    );
   });
 });
 
