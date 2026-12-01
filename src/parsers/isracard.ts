@@ -28,7 +28,7 @@ function billingDateFrom(rows: Row[]): string | null {
   return `${year}-${dayMonth}`;
 }
 
-/** The title block carries the statement total next to the card name, e.g. "₪ 887.88". */
+/** The title block carries the statement total next to the card name, e.g. "₪ 123.45". */
 function statementTotalFrom(rows: Row[]): number | null {
   for (const r of rows) {
     if (!r.some((c) => typeof c === "string" && /\d{4}/.test(c) && /מסטר|ויזה|כרטיס/.test(c))) continue;

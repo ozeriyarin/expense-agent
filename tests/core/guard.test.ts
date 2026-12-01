@@ -35,6 +35,15 @@ describe("guard-staged (criterion 2)", () => {
     expect(scan("tests/fixtures/cal-synthetic.csv", rows)).toHaveLength(0);
   });
 
+  it("blocks the owner's private values from the denylist, numbers only as whole numbers", async () => {
+    // @ts-expect-error plain ESM script without types
+    const { scanDenylist } = await import("../../scripts/guard-staged.mjs");
+    const values = ["4242.42", "9999", "שם פרטי"];
+    expect(scanDenylist("t.ts", "rent = 4242.42;", values)).toEqual(["t.ts:1: private value (denylist entry 1)"]);
+    expect(scanDenylist("t.ts", "a = 99990; b = 9999.5; c = 19999", values)).toEqual([]);
+    expect(scanDenylist("t.ts", "x\nlabel: משכורת שם פרטי", values)).toEqual(["t.ts:2: private value (denylist entry 3)"]);
+  });
+
   it("passes clean source", () => {
     expect(scan("src/core/walker.ts", "export function walk() { return 1; }")).toHaveLength(0);
   });

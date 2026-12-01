@@ -41,7 +41,7 @@ describe("import into SQLite", () => {
     const isr = join(dir, "isracard.xlsx");
     writeFileSync(isr, rowsToXlsx(isracardRows()));
     const s = await importFiles(db, [acct, isr]);
-    // Only the Isracard settlement (887.88) is compared with the Isracard statement total (999.99); Diners and Mastercard have no statement here.
+    // Only the Isracard settlement (654.32) is compared with the Isracard statement total (999.99); Diners and Mastercard have no statement here.
     expect(s.stats.questions).toBe(1);
     const open = await listOpenQuestions(db);
     expect(open).toHaveLength(1);

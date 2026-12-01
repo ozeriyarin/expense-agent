@@ -17,7 +17,7 @@ describe("dedup (v2-parsers criterion 8)", () => {
   });
 
   it("marks bank card settlements as excluded transfers", () => {
-    const r = dedup([tx({ source: "hapoalim_account", account: "account", kind: "card_settlement", merchant: "ישראכרט", amount: 887.88 })]);
+    const r = dedup([tx({ source: "hapoalim_account", account: "account", kind: "card_settlement", merchant: "ישראכרט", amount: 654.32 })]);
     expect(r.rows[0]).toMatchObject({ excluded: true, excludedReason: "card_settlement" });
     expect(r.stats.settlements).toBe(1);
   });
@@ -38,8 +38,8 @@ describe("dedup (v2-parsers criterion 8)", () => {
 
   it("accepts settlements that match a statement total (within 1.5 ILS) and questions the rest", () => {
     const settle = (amount: number, row: number) => tx({ source: "hapoalim_account", account: "account", kind: "card_settlement", merchant: "ישראכרט", amount, row });
-    const diners = tx({ source: "hapoalim_account", account: "account", kind: "card_settlement", merchant: "דיינרס קלוב יש", amount: 10068.4, row: 4 });
-    const r = dedup([settle(887.88, 1), settle(1000, 2), settle(179.59, 3), diners], { statementTotals: [{ source: "isracard", total: 887.88 }, { source: "isracard", total: 178.41 }] });
+    const diners = tx({ source: "hapoalim_account", account: "account", kind: "card_settlement", merchant: "דיינרס קלוב יש", amount: 9876.5, row: 4 });
+    const r = dedup([settle(654.32, 1), settle(1000, 2), settle(211.37, 3), diners], { statementTotals: [{ source: "isracard", total: 654.32 }, { source: "isracard", total: 210.19 }] });
     expect(r.rows.map((x) => x.question?.type ?? null)).toEqual([null, "unmatched_settlement", null, null]);
     expect(r.rows.every((x) => x.excluded)).toBe(true);
     expect(r.stats.questions).toBe(1);
@@ -48,9 +48,9 @@ describe("dedup (v2-parsers criterion 8)", () => {
   });
 
   it("treats a bank debit that settles an off-cycle card charge (cash withdrawal) as a settlement, with no question", () => {
-    const cash = tx({ source: "isracard", account: "7044", kind: "cash_withdrawal", merchant: "משיכת מזומנים", amount: 1000, date: "2026-11-15", billingDate: "2026-11-16", row: 1 });
+    const cash = tx({ source: "isracard", account: "5678", kind: "cash_withdrawal", merchant: "משיכת מזומנים", amount: 1000, date: "2026-11-15", billingDate: "2026-11-16", row: 1 });
     const bank = tx({ source: "hapoalim_account", account: "account", kind: "card_settlement", merchant: 'ישראכרט בע"מ', amount: 1000, date: "2026-11-16", row: 2 });
-    const r = dedup([cash, bank], { statementTotals: [{ source: "isracard", total: 802.93 }] });
+    const r = dedup([cash, bank], { statementTotals: [{ source: "isracard", total: 777.77 }] });
     expect(r.stats.questions).toBe(0);
     expect(r.rows.map((x) => [x.kind, x.excluded])).toEqual([["cash_withdrawal", false], ["card_settlement", true]]);
   });

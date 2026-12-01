@@ -38,6 +38,37 @@ const MAX_FIXTURE_BYTES = 200 * 1024;
 
 const SKIP_CONTENT = /^(node_modules\/|dist\/|package-lock\.json$|.*\.(png|jpg|jpeg|gif|ico|woff2?|ttf|map)$)/;
 
+// Private denylist of the owner's real values (card digits, salary, rent, statement totals, names). It lives in
+// EXPENSE_DATA_DIR, outside the repo; one value per line, "#" starts a comment. Missing file = no check.
+const DENYLIST_PATH = process.env.GUARD_DENYLIST ?? `${process.env.EXPENSE_DATA_DIR ?? "C:\\expense-data"}\\guard-denylist.txt`;
+
+export function loadDenylist(path = DENYLIST_PATH) {
+  try {
+    return readFileSync(path, "utf8").split(/\r?\n/).map((l) => l.replace(/#.*/, "").trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+function escapeRe(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Numbers match only as whole numbers (1000 does not match 10000 or 1000.5); text matches anywhere. */
+export function scanDenylist(file, text, values) {
+  const findings = [];
+  values.forEach((value, i) => {
+    const re = /^[\d.,-]+$/.test(value) ? new RegExp(`(?<![\\d.])${escapeRe(value)}(?![\\d]|\\.\\d)`) : new RegExp(escapeRe(value));
+    const lines = text.split(/\r?\n/);
+    lines.forEach((line, n) => {
+      if (re.test(line)) findings.push(`${file}:${n + 1}: private value (denylist entry ${i + 1})`);
+    });
+  });
+  return findings;
+}
+
+const DENYLIST = loadDenylist();
+
 function listFiles(argv) {
   const i = argv.indexOf("--files");
   if (i >= 0) return argv.slice(i + 1);
@@ -85,7 +116,7 @@ function scanFile(file) {
   } catch {
     return findings; // deleted or unreadable
   }
-  return findings.concat(scanContent(file, text));
+  return findings.concat(scanContent(file, text), scanDenylist(file, text, DENYLIST));
 }
 
 const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;

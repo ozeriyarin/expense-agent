@@ -26,7 +26,7 @@ describe.skipIf(!available)("real October 2026 exports (private, local only)", (
     expect(bySource("cal")[0]?.transactions).toHaveLength(181);
     expect(bySource("hapoalim_account")[0]?.transactions).toHaveLength(15);
     expect(bySource("hapoalim_card")[0]?.transactions).toHaveLength(80);
-    expect(bySource("isracard").map((r) => r.transactions.length).sort((a, b) => a - b)).toEqual([1, 7, 13]); // reconciliation counted 1, 7, 12; 7044_10 also has one real undated card fee row
+    expect(bySource("isracard").map((r) => r.transactions.length).sort((a, b) => a - b)).toEqual([1, 7, 13]); // reconciliation counted 1, 7, 12; one file also has one real undated card fee row
   });
 
   it("Cal pending rows duplicate posted rows and are flagged", () => {

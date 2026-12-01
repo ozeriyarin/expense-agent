@@ -46,7 +46,7 @@ describe("isracard", () => {
       const r = parseExport(rowsToXlsx(isracardRows({ creditFrame })));
       expect(r.account).toBe("5678");
       expect(r.transactions).toHaveLength(5);
-      expect(r.transactions[0]).toMatchObject({ date: "2026-10-02", amount: 36, billingDate: "2026-11-10", kind: "purchase", reference: "100000001" });
+      expect(r.transactions[0]).toMatchObject({ date: "2026-10-02", amount: 41, billingDate: "2026-11-10", kind: "purchase", reference: "100000001" });
       expect(r.transactions.every((t) => t.provisional === creditFrame)).toBe(true);
     }
   });
@@ -62,7 +62,7 @@ describe("isracard", () => {
   it("includes the off-cycle section with its own bank charge date", () => {
     const r = parseExport(rowsToXlsx(isracardRows({ offCycle: true })));
     expect(r.transactions).toHaveLength(6);
-    expect(r.transactions[5]).toMatchObject({ date: "2026-10-26", billingDate: "2026-10-26", kind: "standing_order", amount: 179.59 });
+    expect(r.transactions[5]).toMatchObject({ date: "2026-10-26", billingDate: "2026-10-26", kind: "standing_order", amount: 211.37 });
   });
 });
 
@@ -76,8 +76,8 @@ describe("hapoalim card", () => {
   });
 
   it("uses the ILS charge amount, keeps the sign, and records foreign originals", () => {
-    expect(r.transactions[0]).toMatchObject({ date: "2026-10-30", amount: 15, kind: "purchase", reference: "110218", billingDate: "2026-11-02" });
-    expect(r.transactions[1]).toMatchObject({ amount: -48, kind: "refund" });
+    expect(r.transactions[0]).toMatchObject({ date: "2026-10-30", amount: 15, kind: "purchase", reference: "900101", billingDate: "2026-11-02" });
+    expect(r.transactions[1]).toMatchObject({ amount: -52, kind: "refund" });
     expect(r.transactions[2]?.kind).toBe("standing_order");
     expect(r.transactions[3]?.kind).toBe("installment");
     expect(r.transactions[4]).toMatchObject({ amount: 37.1, originalAmount: 10, originalCurrency: "USD" });
@@ -113,9 +113,9 @@ describe("layouts seen in the November exports", () => {
     const { calChargesRows } = await import("../fixtures/synthetic-exports.js");
     const r = parseExport(rowsToXlsx(calChargesRows()));
     expect(r.source).toBe("cal");
-    expect(r.statementTotal).toBe(1617.5);
+    expect(r.statementTotal).toBe(1634.24);
     expect(r.transactions.map((t) => [t.amount, t.originalAmount, t.kind])).toEqual([
-      [66.96, 20, "purchase"],
+      [83.7, 25, "purchase"],
       [500, 1000, "installment"],
       [50.54, null, "purchase"],
       [1000, 2000, "installment"],

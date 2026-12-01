@@ -24,18 +24,18 @@ describe("xlsx cell editor", () => {
   it("writes labels and formulas into one sheet, keeps other parts, and forces recalculation", () => {
     const before = workbookWithChart();
     const after = editWorkbookCells(before, "נובמבר", [
-      { ref: "C2", kind: "formula", formula: "6300", cached: 6300 },
-      { ref: "A3", kind: "text", text: 'קחצ"ק & co' },
-      { ref: "C3", kind: "formula", formula: "169.5+250.25-120.35", cached: 299.4 },
+      { ref: "C2", kind: "formula", formula: "4100", cached: 4100 },
+      { ref: "A3", kind: "text", text: 'שם "בדוי" & co' },
+      { ref: "C3", kind: "formula", formula: "100.5+200.25-50.35", cached: 250.4 },
     ]);
     const files = unzipSync(after);
     expect(new TextDecoder().decode(files["xl/charts/chart1.xml"])).toBe("<chart>keep me</chart>");
     expect(new TextDecoder().decode(files["xl/workbook.xml"])).toContain('fullCalcOnLoad="1"');
     const wb = XLSX.read(after, { type: "buffer", cellFormula: true });
     const ws = wb.Sheets["נובמבר"]!;
-    expect(ws["A3"]?.v).toBe('קחצ"ק & co');
-    expect(ws["C2"]?.f).toBe("6300");
-    expect(ws["C3"]?.f).toBe("169.5+250.25-120.35");
+    expect(ws["A3"]?.v).toBe('שם "בדוי" & co');
+    expect(ws["C2"]?.f).toBe("4100");
+    expect(ws["C3"]?.f).toBe("100.5+200.25-50.35");
     expect(ws["C4"]?.f).toBe("SUM(C2:C3)");
     expect(wb.Sheets["אוקטובר"]?.["A1"]?.v).toBe("other");
   });
@@ -74,29 +74,29 @@ describe("month sheet planner", () => {
     H16: { label: "ארנונה" }, J16: { value: 500 },
     H17: { label: "גז" }, J17: { value: 0 },
   };
-  const reference: SheetSnapshot = { D16: { label: "משכורת נילי" } };
+  const reference: SheetSnapshot = { D16: { label: "משכורת בדיונית" } };
 
   it("uses matching rows, the reference month's row, free slots, then the last unused template row", () => {
     const { edits, placements } = planMonth(
       sheet,
       [
-        { category: "הכנסות", subcategory: "ביט", amounts: [1021, 3000, 24] },
-        { category: "הכנסות", subcategory: "משכורת נילי", amounts: [8878.72] },
-        { category: "הכנסות", subcategory: "דמי אבטלה", amounts: [6171] },
-        { category: "דיור", subcategory: "שכר דירה", amounts: [6300] },
-        { category: "דיור", subcategory: "קניות לבית", amounts: [12, 43.4] },
+        { category: "הכנסות", subcategory: "ביט", amounts: [1100, 2000, 35] },
+        { category: "הכנסות", subcategory: "משכורת בדיונית", amounts: [5432.1] },
+        { category: "הכנסות", subcategory: "דמי אבטלה", amounts: [3000] },
+        { category: "דיור", subcategory: "שכר דירה", amounts: [4100] },
+        { category: "דיור", subcategory: "קניות לבית", amounts: [14, 51.6] },
       ],
       reference,
     );
     expect(placements.map((p) => [p.subcategory, p.row, p.how])).toEqual([
       ["ביט", 17, "existing"],
-      ["משכורת נילי", 16, "renamed_like_reference"],
+      ["משכורת בדיונית", 16, "renamed_like_reference"],
       ["דמי אבטלה", 18, "free_slot"],
       ["שכר דירה", 15, "existing"],
       ["קניות לבית", 18, "free_slot"], // empty label row counts as free
     ]);
-    expect(edits).toContainEqual({ ref: "F17", kind: "formula", formula: "1021+3000+24", cached: 4045 });
-    expect(edits).toContainEqual({ ref: "D16", kind: "text", text: "משכורת נילי" });
+    expect(edits).toContainEqual({ ref: "F17", kind: "formula", formula: "1100+2000+35", cached: 3135 });
+    expect(edits).toContainEqual({ ref: "D16", kind: "text", text: "משכורת בדיונית" });
     expect(edits.some((e) => e.ref === "J16")).toBe(false); // a row with a value is never touched
   });
 
@@ -116,6 +116,6 @@ describe("month sheet planner", () => {
   });
 
   it("writes refunds as minus components", () => {
-    expect(formulaOf([169.5, 250.25, -120.35])).toBe("169.5+250.25-120.35");
+    expect(formulaOf([100.5, 200.25, -50.35])).toBe("100.5+200.25-50.35");
   });
 });

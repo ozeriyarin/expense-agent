@@ -18,7 +18,9 @@ Read it first in every session, update Status / Next / Decisions as they change,
   on what does not depend on the open question. Say the cost when a choice affects the API budget.
 - Zero financial data in the repo. Real exports, the seed merchant map, the eval set, the DB and traces live in
   `EXPENSE_DATA_DIR` (default `C:\expense-data`). Synthetic fixtures only under `tests/fixtures/`. Never copy, print
-  or quote rows from real files into code, tests, docs or commit messages.
+  or quote rows from real files into code, tests, docs or commit messages, and never reuse a real value (amount,
+  card digits, salary, rent, name) as a test or example value: invent one. The guard also checks a private
+  denylist in `EXPENSE_DATA_DIR/guard-denylist.txt`; add new real values there when they come up.
 - Secrets only via `.env` (git-ignored). `scripts/guard-staged.mjs` runs before every commit (git hook and Claude Code
   hook); if it blocks, fix the cause, never bypass it.
 - Every model call goes through `src/core` (hooks, budget, fallback ladder, tracing). No vendor SDK import outside
