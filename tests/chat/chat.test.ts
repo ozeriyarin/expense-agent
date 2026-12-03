@@ -228,6 +228,57 @@ describe("corrections and questions", () => {
     expect((await db.execute("SELECT answer FROM questions")).rows[0]!["answer"]).toBe(`${FUN} / בתי קפה`);
   });
 
+  it("➕ in the label menu makes a new row from the next message, with no model call", async () => {
+    const { db, brain, tg, say, tap } = await withRows({});
+    await db.execute("INSERT INTO questions (txn_id, type, text, options) VALUES (1, 'category', 'Unsure', '[\"" + SUPER + " / מאפיה\",\"other\"]')");
+    await say("שאלות");
+    await tap(tg.sent[0]!.buttons![1]![0]!.data); // אחר
+    await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === FUN)!.data);
+    await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === "➕ שורה חדשה")!.data);
+    expect(tg.edits.at(-1)!.text).toMatch(/כתוב את שם השורה החדשה/);
+    const calls = brain.calls.length;
+    await say("השכרת רכב");
+    expect(brain.calls.length).toBe(calls);
+    expect(tg.sent.at(-1)!.text).toMatch(new RegExp(`נענתה: ${FUN} / השכרת רכב ✓[\\s\\S]*שורה חדשה`));
+    expect((await db.execute("SELECT subcategory, categorized_by FROM transactions WHERE id = 1")).rows[0]).toMatchObject({ subcategory: "השכרת רכב", categorized_by: "owner" });
+
+    // The new label is offered in the menus from now on.
+    await db.execute("INSERT INTO questions (txn_id, type, text, options) VALUES (2, 'category', 'Unsure', '[\"other\"]')");
+    await say("שאלות");
+    await tap(tg.sent.at(-1)!.buttons![0]![0]!.data);
+    await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === FUN)!.data);
+    expect(tg.edits.at(-1)!.buttons!.flat().map((b) => b.text)).toContain("השכרת רכב");
+  });
+
+  it("↩ goes back from the labels to the blocks and from the blocks to the question", async () => {
+    const { db, tg, say, tap } = await withRows({});
+    await db.execute("INSERT INTO questions (txn_id, type, text, options) VALUES (1, 'category', 'Unsure', '[\"" + SUPER + " / מאפיה\",\"other\"]')");
+    await say("שאלות");
+    await tap(tg.sent[0]!.buttons![1]![0]!.data); // אחר
+    await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === FUN)!.data);
+    await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === "↩ חזרה")!.data);
+    expect(tg.edits.at(-1)!.text).toBe("לאיזה בלוק?");
+    await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === "↩ חזרה")!.data);
+    expect(tg.edits.at(-1)!.text).toBe(tg.sent[0]!.text);
+    expect(tg.edits.at(-1)!.buttons).toEqual(tg.sent[0]!.buttons);
+  });
+
+  it("↩ ביטול under an answer reopens the question, clears the rows and switches the rule off", async () => {
+    const { db, tg, say, tap } = await withRows({});
+    await db.execute("INSERT INTO questions (txn_id, type, text, options) VALUES (1, 'category', 'Unsure', '[\"" + SUPER + " / מאפיה\",\"other\"]')");
+    await say("שאלות");
+    await tap(tg.sent[0]!.buttons![0]![0]!.data);
+    expect(tg.edits.at(-1)!.buttons!.flat().map((b) => b.text)).toEqual(["↩ ביטול"]);
+    const rulesBefore = (await loadRules(db)).length;
+    await tap(tg.edits.at(-1)!.buttons![0]![0]!.data);
+    expect(tg.edits.at(-1)!.text).toBe(tg.sent[0]!.text); // the question is back, with its buttons
+    expect((await db.execute("SELECT category, categorized_by FROM transactions WHERE id = 1")).rows[0]).toMatchObject({ category: null, categorized_by: null });
+    expect((await db.execute("SELECT answer FROM questions")).rows[0]!["answer"]).toBeNull();
+    expect((await loadRules(db)).length).toBe(rulesBefore - 1); // active rules only
+    await tap(tg.edits.at(-1)!.buttons![0]![0]!.data); // answer again
+    expect((await db.execute("SELECT subcategory FROM transactions WHERE id = 1")).rows[0]!["subcategory"]).toBe("מאפיה");
+  });
+
   it("settlement questions show Hebrew options", async () => {
     const { db, tg, say } = await withRows({});
     await db.execute("INSERT INTO questions (txn_id, type, text, options) VALUES (1, 'unmatched_settlement', 'x', '[\"cash_withdrawal\",\"settlement\",\"other\"]')");

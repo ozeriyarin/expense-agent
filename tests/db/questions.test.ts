@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { questionMessages } from "../../src/chat/questions.js";
+import { openDb } from "../../src/db/client.js";
+import { answerQuestion, answerWithLabel, listOpenQuestions, undoAnswer } from "../../src/db/questions.js";
+import { loadRules } from "../../src/db/rules.js";
+
+// Synthetic only: invented merchants, amounts and labels.
+const FUN = "פנאי ובילויים";
+const SUPER = "סופר, מזון ופארם";
+
+async function setup() {
+  const db = await openDb(":memory:");
+  const ask = async (hash: string, merchant: string, date: string, amount: number, kind = "purchase") => {
+    const t = await db.execute({
+      sql: "INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind) VALUES (?, 'isracard', 'x', ?, ?, ?, 'ILS', ?)",
+      args: [hash, date, merchant, amount, kind],
+    });
+    await db.execute({
+      sql: "INSERT INTO questions (txn_id, type, text, options) VALUES (?, 'category', 'Unsure', ?)",
+      args: [Number(t.lastInsertRowid), JSON.stringify([`${SUPER} / מכולת`, "other"])],
+    });
+  };
+  const rows = async () => (await db.execute("SELECT txn_hash, category, subcategory, categorized_by FROM transactions ORDER BY id")).rows.map((r) => [r["txn_hash"], r["subcategory"], r["categorized_by"]]);
+  return { db, ask, rows };
+}
+
+describe("one question per merchant", () => {
+  it("one message for a merchant's rows; one tap files them all and saves a rule", async () => {
+    const { db, ask, rows } = await setup();
+    await ask("a1", "מכולת בדיונית", "2026-06-02", 30);
+    await ask("a2", "מכולת בדיונית", "2026-06-20", 45.5);
+    await ask("b1", "חנות אחרת", "2026-06-05", 10);
+    const messages = await questionMessages(db);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]!.text).toContain("מכולת בדיונית · 2 שורות");
+    expect(messages[0]!.text).toContain("2026-06-02 עד 2026-06-20");
+
+    const [first] = await listOpenQuestions(db);
+    await answerQuestion(db, first!.id, `${SUPER} / מכולת`, "telegram:owner");
+    expect(await rows()).toEqual([["a1", "מכולת", "owner"], ["a2", "מכולת", "owner"], ["b1", null, null]]);
+    expect(await listOpenQuestions(db)).toHaveLength(1);
+    expect(await loadRules(db)).toEqual([expect.objectContaining({ pattern: "מכולת בדיונית", amount: null, subcategory: "מכולת", createdBy: "telegram:owner" })]);
+  });
+
+  it("the label menus (אחר) file the group too", async () => {
+    const { db, ask, rows } = await setup();
+    await ask("a1", "מקום בדיוני", "2026-06-02", 50);
+    await ask("a2", "מקום בדיוני", "2026-06-03", 60);
+    const [first] = await listOpenQuestions(db);
+    await answerWithLabel(db, first!.id, FUN, "בתי קפה", "telegram:owner");
+    expect(await rows()).toEqual([["a1", "בתי קפה", "owner"], ["a2", "בתי קפה", "owner"]]);
+    expect(await loadRules(db)).toHaveLength(1);
+  });
+
+  it("Bit transfers stay one question per row and make no rule", async () => {
+    const { db, ask, rows } = await setup();
+    await ask("t1", "העברה בביט", "2026-06-02", 100, "bit");
+    await ask("t2", "העברה בביט", "2026-06-09", 40, "bit");
+    expect(await questionMessages(db)).toHaveLength(2);
+    const [first] = await listOpenQuestions(db);
+    await answerQuestion(db, first!.id, `${SUPER} / מכולת`);
+    expect(await rows()).toEqual([["t1", "מכולת", "owner"], ["t2", null, null]]);
+    expect(await loadRules(db)).toEqual([]);
+  });
+
+  it("undo reopens the whole merchant group, and is refused once the month is closed", async () => {
+    const { db, ask, rows } = await setup();
+    await ask("a1", "מכולת בדיונית", "2026-06-02", 30);
+    await ask("a2", "מכולת בדיונית", "2026-06-20", 45.5);
+    const [first] = await listOpenQuestions(db);
+    await answerQuestion(db, first!.id, `${SUPER} / מכולת`, "telegram:owner");
+    expect(await undoAnswer(db, first!.id)).toBe("undone");
+    expect(await rows()).toEqual([["a1", null, null], ["a2", null, null]]);
+    expect(await listOpenQuestions(db)).toHaveLength(2);
+    expect(await loadRules(db)).toEqual([]);
+    expect(await undoAnswer(db, first!.id)).toBe("not_answered");
+
+    await answerQuestion(db, first!.id, `${SUPER} / מכולת`);
+    await db.execute("INSERT INTO month_runs (month, stage) VALUES ('2026-06', 'done')");
+    expect(await undoAnswer(db, first!.id)).toBe("month_closed");
+    expect(await rows()).toEqual([["a1", "מכולת", "owner"], ["a2", "מכולת", "owner"]]);
+  });
+
+  it("a refund is not grouped with purchases and makes no expense rule", async () => {
+    const { db, ask, rows } = await setup();
+    await ask("p1", "חנות בדיונית", "2026-06-02", 80);
+    await ask("r1", "חנות בדיונית", "2026-06-04", -80, "refund");
+    expect(await questionMessages(db)).toHaveLength(2);
+    const open = await listOpenQuestions(db);
+    await answerQuestion(db, open[1]!.id, `${SUPER} / מכולת`);
+    expect(await rows()).toEqual([["p1", null, null], ["r1", "מכולת", "owner"]]);
+    expect(await loadRules(db)).toEqual([]);
+  });
+});

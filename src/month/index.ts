@@ -11,8 +11,9 @@ import { mergeChatInto } from "../db/questions.js";
 import { importFiles } from "../db/import.js";
 import { loadRules } from "../db/rules.js";
 import type { DedupedTransaction } from "../dedup/index.js";
-import { HEBREW_MONTHS, sheetNameOf, snapshotOf } from "../eval/truth.js";
-import { planMonth, type Line, type Placement } from "../export/month-sheet.js";
+import { writeMonth } from "../eval/dataset.js";
+import { HEBREW_MONTHS, sheetNameOf, snapshotOf, type TruthRow } from "../eval/truth.js";
+import { normLabel, planMonth, type Line, type Placement } from "../export/month-sheet.js";
 import { editWorkbookCells } from "../export/xlsx-cells.js";
 import { runGate, sheetValue, type CheckResult, type Outcome } from "../gate/index.js";
 import { parseExport, type ParseResult } from "../parsers/index.js";
@@ -157,6 +158,27 @@ export async function mergeChatRows(db: Db, month: string): Promise<ChatMergeRes
   return result;
 }
 
+/**
+ * Months the owner already filed answer a merchant before any model or question (decision 2026-12-03): the exact
+ * merchant name with one label in the filled months, or the same merchant and amount when he used several labels.
+ * Rows with an open category question are filed too and their question closes as answered by history.
+ */
+export async function fileFromHistory(db: Db, month: string, examples: readonly Example[]): Promise<number> {
+  const byMerchant = new Map<string, Example[]>();
+  for (const e of examples) byMerchant.set(normLabel(e.merchant), [...(byMerchant.get(normLabel(e.merchant)) ?? []), e]);
+  let filed = 0;
+  for (const r of await loadMonthRows(db, month)) {
+    if (r.excluded || r.category || String(r.source) === "chat") continue;
+    const known = byMerchant.get(normLabel(r.merchant)) ?? [];
+    const hit = known.find((e) => e.amount === null) ?? known.find((e) => e.amount !== null && Math.abs(e.amount - r.amount) < 0.005);
+    if (!hit) continue;
+    await db.execute({ sql: "UPDATE transactions SET category = ?, subcategory = ?, confidence = 1, categorized_by = 'history' WHERE id = ? AND category IS NULL", args: [hit.category, hit.subcategory, r.id] });
+    await db.execute({ sql: "UPDATE questions SET answer = ?, note = 'filed from past months', answered_at = datetime('now') WHERE txn_id = ? AND type = 'category' AND answer IS NULL", args: [`${hit.category} / ${hit.subcategory}`, r.id] });
+    filed += 1;
+  }
+  return filed;
+}
+
 export function listExports(root: string): string[] {
   if (!existsSync(root)) return [];
   return readdirSync(root).flatMap((name) => {
@@ -229,7 +251,9 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   const chatMerge = await mergeChatRows(db, month);
   if (chatMerge.merged || chatMerge.asked) log(`chat rows: ${chatMerge.merged} merged with file rows, ${chatMerge.asked} asked`);
 
-  // 3. Categorize what has no category yet.
+  // 3. Past months first, then the categorizer for what has no category yet.
+  const fromHistory = await fileFromHistory(db, month, deps.examples);
+  if (fromHistory) log(`filed from past months: ${fromHistory}`);
   const ids = new Set((await loadMonthRows(db, month)).filter((r) => !r.excluded).map((r) => r.id));
   const todo = (await loadUncategorized(db)).filter((r) => ids.has(r.id));
   if (todo.length) {
@@ -286,14 +310,29 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   return { stage: "review", message: `${text}\n\nreview copy: ${reviewPath}`, checks: gate.checks };
 }
 
-/** ✓ in Telegram: back up the original, then replace it with the review copy. Refuses unless the run is at review. */
-export async function approveMonth(db: Db, month: string, workbookPath: string, backupsDir: string, today: string): Promise<string> {
+/**
+ * An approved month's file rows with their final labels: the owner checked them, so they join the set that feeds the
+ * past-months lookup, the model's examples and the eval (decision 2026-12-03; the latest 12 months, older archived).
+ * Chat rows are left out: their text is the owner's, not a merchant name the files will show again.
+ */
+export async function truthOf(db: Db, month: string): Promise<TruthRow[]> {
+  return (await loadMonthRows(db, month))
+    .filter((r) => String(r.source) !== "chat" && outcomeOf(r)?.kind === "written")
+    .map((r) => ({ month, date: r.date, merchant: r.merchant, amount: r.amount, kind: r.kind, source: r.source, category: r.category!, subcategory: r.subcategory ?? "" }));
+}
+
+/**
+ * ✓ in Telegram: back up the original, replace it with the review copy, and add the month to the eval set when
+ * `evalDir` is given. Refuses unless the run is at review.
+ */
+export async function approveMonth(db: Db, month: string, workbookPath: string, backupsDir: string, today: string, evalDir?: string): Promise<string> {
   const run = await getRun(db, month);
   if (run?.stage !== "review" || !run.reviewPath || !existsSync(run.reviewPath)) return `${monthName(month)}: אין עותק לבדיקה שמחכה לאישור.`;
   mkdirSync(backupsDir, { recursive: true });
   const backup = join(backupsDir, `workbook-before-${month}-${today}.xlsx`);
   copyFileSync(workbookPath, backup);
   copyFileSync(run.reviewPath, workbookPath);
+  if (evalDir) writeMonth(evalDir, month, await truthOf(db, month));
   await setStage(db, month, "done");
   return `${monthName(month)} נסגר ✓ הגיליון הוחלף, הגיבוי נשמר.`;
 }

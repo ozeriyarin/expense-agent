@@ -20,17 +20,23 @@ read (exports follow the billing date, so a month's purchases sit in files of tw
    No file row at all becomes a question: keep it (paid by the partner or from an account we do not import) or remove it
    (`removed_at_month_end`). Answered rows are never asked again. Cash chat rows are stored as `cash_info_only` and
    never counted: the ATM withdrawal in the bank file is the expense.
-3. **categorize** the month's rows with no category (rules, then the categorize ladder). A rule with an empty
-   category excludes the row as `ignored_by_rule`. Cost cap per run: `--max-usd` (default 0.5).
-4. **questions**: if any month row has an open question, the bot sends them and the run stops. "אחר" opens the
-   block and label menus, so every answer ends in a label.
+3. **categorize** the month's rows with no category: first the filled months (the exact merchant name with one label
+   there, or the same merchant and amount; an open question on such a row closes as answered by history), then rules,
+   then the categorize ladder. A rule with an empty category excludes the row as `ignored_by_rule`. Cost cap per run:
+   `--max-usd` (default 0.5).
+4. **questions**: if any month row has an open question, the bot sends them and the run stops. Category questions go
+   one per merchant (same name, same direction): one answer files all its rows and saves a merchant rule. Bit,
+   transfers, cheques and cash withdrawals stay one per row and make no rule. "אחר" opens the block and label menus,
+   so every answer ends in a label.
 5. **gate**: the completeness gate on the month's rows and the export files that hold them. A failed check stops the
    run; `npm run month -- explain <YYYY-MM> <check-id>` accepts a legitimate difference (never the questions check).
 6. **review copy**: the month's lines (one formula component per row, refunds negative) are placed by `planMonth`
    into a copy of the workbook next to the original: `<name> - <month> לבדיקה.xlsx`. The original is untouched.
 7. **approval**: the bot sends a summary (income, savings, expenses, balance, renamed and new rows, new merchants)
    with ✓ אשר והחלף / ✗ לא עכשיו. ✓ backs up the original to `EXPENSE_DATA_DIR/backups` and replaces it with the
-   copy; the bot reloads the workbook months it answers from.
+   copy; the bot reloads the workbook months it answers from. The month's file rows with their final labels join
+   `EXPENSE_DATA_DIR/eval` (latest 12 months, older archived), so the next month's past-months lookup, the model's
+   examples and the eval all include it. Chat rows are left out.
 
 ## Month rule
 A row belongs to the month of its date; an installment of an earlier purchase belongs to the month before its

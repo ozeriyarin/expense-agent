@@ -4,8 +4,8 @@ import type { Core } from "../core/index.js";
 import { speculate } from "../core/speculative.js";
 import { GuardRejectedError } from "../core/types.js";
 import type { Db } from "../db/client.js";
-import { answerQuestion, answerWithLabel, listOpenQuestions } from "../db/questions.js";
-import { optionText, questionMessages } from "./questions.js";
+import { answerQuestion, answerWithLabel, getQuestion, listOpenQuestions, undoAnswer } from "../db/questions.js";
+import { optionText, questionMessage, questionMessages } from "./questions.js";
 import { addRule } from "../db/rules.js";
 import type { Buttons, TelegramApi, TgCallbackQuery, TgMessage, TgUpdate } from "../telegram/api.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
@@ -87,11 +87,15 @@ export function createChat(deps: ChatDeps) {
   const questionBlocks = (qid: number): Buttons => {
     const rows: Buttons = [];
     CATEGORIES.forEach((c, i) => { if (i % 2 === 0) rows.push([]); rows.at(-1)!.push({ text: c, data: `Q:${qid}:${i}` }); });
+    rows.push([{ text: "↩ חזרה", data: `B:${qid}` }]);
     return rows;
   };
+  /** Under a category answer: undo reopens the question (and the merchant's rows it filed). */
+  const undoButton = (qid: number): Buttons => [[{ text: "↩ ביטול", data: `U:${qid}` }]];
   const questionLabels = (qid: number, blockIndex: number): Buttons => {
     const rows: Buttons = [];
     (deps.taxonomy[CATEGORIES[blockIndex]!] ?? []).forEach((l, i) => { if (i % 2 === 0) rows.push([]); rows.at(-1)!.push({ text: l, data: `P:${qid}:${blockIndex}:${i}` }); });
+    rows.push([{ text: "➕ שורה חדשה", data: `N:${qid}:${blockIndex}` }, { text: "↩ חזרה", data: `O:${qid}` }]);
     return rows;
   };
 
@@ -252,6 +256,25 @@ export function createChat(deps: ChatDeps) {
     const blocked = rulesGuard(text);
     if (blocked) { log("chat.rules_guard", { reason: blocked }); await deps.tg.sendMessage(chatId, "אני לא יכול לקבל את ההודעה הזאת (אל תשלחו מספרי כרטיס או חשבון)."); return; }
 
+    // After ➕ שורה חדשה on a question, the next text is the new label's name: no model call.
+    const newLabel = await getState<{ questionId: number; category: string }>(deps.db, chatId, "await_label", AWAIT_AMOUNT_MINUTES);
+    if (newLabel) {
+      await clearState(deps.db, chatId, "await_label");
+      const name = text.replace(/\s+/g, " ").trim();
+      if (name.length < 2 || name.length > 30 || /^\d+$/.test(name) || name.includes("/")) {
+        await deps.tg.sendMessage(chatId, "שם השורה צריך להיות 2 עד 30 תווים, בלי /. שלח \"שאלות\" ונסה שוב.");
+        return;
+      }
+      const labels = (deps.taxonomy[newLabel.category] ??= []);
+      const existing = labels.find((l) => l === name);
+      try { await answerWithLabel(deps.db, newLabel.questionId, newLabel.category, name, `telegram:${user}`); }
+      catch { await deps.tg.sendMessage(chatId, "השאלה הזאת כבר נענתה."); return; }
+      if (!existing) labels.push(name); // offered in the menus from now on; the sheet gets the row when the month closes
+      log("chat.new_label", { category: newLabel.category, user });
+      await deps.tg.sendMessage(chatId, `נענתה: ${newLabel.category} / ${name} ✓${existing ? "" : "\nשורה חדשה: תתווסף לגיליון בסגירת החודש."}`, undoButton(newLabel.questionId));
+      return;
+    }
+
     // After the ✏️ button, a bare number is the new amount: no model call. Anything else drops the wait.
     const awaiting = await getState<{ txnId: number }>(deps.db, chatId, "await_amount", AWAIT_AMOUNT_MINUTES);
     if (awaiting) {
@@ -338,17 +361,39 @@ export function createChat(deps: ChatDeps) {
       // "אחר" on a category question opens the menus, so the answer always ends in a label.
       if (answer === "other" && question.type === "category") { await deps.tg.editMessage(chatId, msgId, "לאיזה בלוק?", questionBlocks(question.id)); return; }
       await answerQuestion(deps.db, question.id, answer, `telegram:${user}`);
-      await deps.tg.editMessage(chatId, msgId, `נענתה: ${optionText(answer)} ✓`);
+      await deps.tg.editMessage(chatId, msgId, `נענתה: ${optionText(answer)} ✓`, question.type === "category" ? undoButton(question.id) : undefined);
       return;
     }
+    if (op === "B" || op === "U") {
+      if (op === "U") {
+        const undone = await undoAnswer(deps.db, Number(a));
+        if (undone === "month_closed") { await deps.tg.editMessage(chatId, msgId, "החודש כבר נסגר והגיליון הוחלף, אי אפשר לבטל מכאן."); return; }
+        if (undone === "undone") log("chat.answer_undone", { questionId: Number(a), user });
+      }
+      // Back to the question itself (from the block menu, or after an undo).
+      const question = await getQuestion(deps.db, Number(a));
+      const open = question ? (await listOpenQuestions(deps.db)).some((x) => x.id === question.id) : false;
+      if (!question || !open) { await deps.tg.editMessage(chatId, msgId, "השאלה הזאת כבר נענתה."); return; }
+      const m = await questionMessage(deps.db, question);
+      await deps.tg.editMessage(chatId, msgId, m.text, m.buttons);
+      return;
+    }
+    if (op === "O") { await deps.tg.editMessage(chatId, msgId, "לאיזה בלוק?", questionBlocks(Number(a))); return; }
     if (op === "Q") { await deps.tg.editMessage(chatId, msgId, `${CATEGORIES[Number(b)] ?? ""}: בחר שורה`, questionLabels(Number(a), Number(b))); return; }
+    if (op === "N") {
+      const category = CATEGORIES[Number(b)];
+      if (!category) return;
+      await setState(deps.db, chatId, "await_label", { questionId: Number(a), category });
+      await deps.tg.editMessage(chatId, msgId, `${category}: כתוב את שם השורה החדשה, למשל "השכרת רכב"`);
+      return;
+    }
     if (op === "P") {
       const category = CATEGORIES[Number(b)];
       const label = category ? deps.taxonomy[category]?.[Number(c)] : undefined;
       if (!category || !label) return;
       try { await answerWithLabel(deps.db, Number(a), category, label, `telegram:${user}`); }
       catch { await deps.tg.editMessage(chatId, msgId, "השאלה הזאת כבר נענתה."); return; }
-      await deps.tg.editMessage(chatId, msgId, `נענתה: ${category} / ${label} ✓`);
+      await deps.tg.editMessage(chatId, msgId, `נענתה: ${category} / ${label} ✓`, undoButton(Number(a)));
       return;
     }
     if (op === "M") {

@@ -7,8 +7,9 @@ import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
 import { createCore, type Ladder, type Step } from "../../src/core/index.js";
 import { openDb } from "../../src/db/client.js";
 import { answerQuestion, listOpenQuestions } from "../../src/db/questions.js";
+import { readEvalSet } from "../../src/eval/dataset.js";
 import { snapshotOf } from "../../src/eval/truth.js";
-import { approveMonth, explainCheck, mergeChatRows, monthOf, runMonth, type MonthDeps } from "../../src/month/index.js";
+import { approveMonth, explainCheck, fileFromHistory, mergeChatRows, monthOf, runMonth, type MonthDeps } from "../../src/month/index.js";
 import { rowsToXlsx } from "../../src/parsers/index.js";
 import { BrainProvider } from "../fixtures/brain-provider.js";
 import { isracardRows } from "../fixtures/synthetic-exports.js";
@@ -83,9 +84,15 @@ describe("monthly flow (spec v5-month)", () => {
     const sheet = snapshotOf(XLSX.read(readFileSync(review), { type: "buffer", cellFormula: true }).Sheets["אוקטובר"]!);
     expect(sheet["V15"]?.value).toBe(41); // the parking row lands on its existing label
 
-    expect(await approveMonth(db, "2026-10", workbookPath, join(dir, "backups"), "2026-11-01")).toMatch(/נסגר/);
+    expect(await approveMonth(db, "2026-10", workbookPath, join(dir, "backups"), "2026-11-01", join(dir, "eval"))).toMatch(/נסגר/);
     expect(readFileSync(workbookPath).equals(readFileSync(review))).toBe(true);
     expect(readFileSync(join(dir, "backups", "workbook-before-2026-10-2026-11-01.xlsx")).equals(original)).toBe(true);
+
+    // The approved month joins the set the next run reads: past-months lookup, model examples and eval.
+    const truth = readEvalSet(join(dir, "eval"));
+    expect(truth.length).toBeGreaterThan(0);
+    expect(truth.every((t) => t.month === "2026-10" && t.source !== "chat" && t.category !== "")).toBe(true);
+    expect(truth).toContainEqual(expect.objectContaining({ category: CAR, subcategory: "סטרימינג" })); // the owner's answer
     expect((await runMonth("2026-10", deps)).stage).toBe("done");
     expect(await approveMonth(db, "2026-10", workbookPath, join(dir, "backups"), "2026-11-01")).toMatch(/אין עותק/);
   });
@@ -94,6 +101,30 @@ describe("monthly flow (spec v5-month)", () => {
     expect(monthOf({ date: "2026-03-26", kind: "installment", billingDate: "2026-06-10" })).toBe("2026-05");
     expect(monthOf({ date: "2026-03-26", kind: "purchase", billingDate: "2026-06-10" })).toBe("2026-03");
     expect(monthOf({ date: "2025-12-20", kind: "installment", billingDate: "2026-01-10" })).toBe("2025-12");
+  });
+
+  it("past months file an exact merchant before the model, and close its open question", async () => {
+    const db = await openDb(":memory:");
+    const ins = async (hash: string, merchant: string, amount: number) => Number((await db.execute({
+      sql: "INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind) VALUES (?, 'isracard', 'x', '2026-06-10', ?, ?, 'ILS', 'purchase')",
+      args: [hash, merchant, amount],
+    })).lastInsertRowid);
+    const known = await ins("h1", "מכולת בדיונית", 30);
+    await ins("h2", "מכולת בדיונית סניף 2", 30); // not the exact name: left for the model
+    await ins("h3", "חנות רב תחומית", 99); // several labels in the past, this amount matches one
+    await ins("h4", "חנות רב תחומית", 12); // several labels, amount unknown: left for the model
+    await db.execute({ sql: "INSERT INTO questions (txn_id, type, text, options) VALUES (?, 'category', 'Unsure', '[\"other\"]')", args: [known] });
+    const examples = [
+      { merchant: "מכולת בדיונית", amount: null, category: SUPER, subcategory: "מכולת" },
+      { merchant: "חנות רב תחומית", amount: 99, category: FUN, subcategory: "בתי קפה" },
+      { merchant: "חנות רב תחומית", amount: 50, category: SUPER, subcategory: "מכולת" },
+    ];
+    expect(await fileFromHistory(db, "2026-06", examples)).toBe(2);
+    const rows = await db.execute("SELECT txn_hash, subcategory, categorized_by FROM transactions ORDER BY id");
+    expect(rows.rows.map((r) => [r["txn_hash"], r["subcategory"], r["categorized_by"]])).toEqual([
+      ["h1", "מכולת", "history"], ["h2", null, null], ["h3", "בתי קפה", "history"], ["h4", null, null],
+    ]);
+    expect(await listOpenQuestions(db)).toEqual([]);
   });
 
   describe("chat rows against the files (exact = merge, near = ask)", () => {

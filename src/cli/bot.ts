@@ -38,7 +38,7 @@ const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, 
   // ✓ on a month's review copy: replace the workbook (backup kept), then reload the months the bot answers from.
   onApproveMonth: async (month) => {
     try {
-      const reply = await approveMonth(db, month, need("WORKBOOK_PATH"), join(dataDir, "backups"), israelToday());
+      const reply = await approveMonth(db, month, need("WORKBOOK_PATH"), join(dataDir, "backups"), israelToday(), join(dataDir, "eval"));
       const fresh = loadLedger(aliases).ledger;
       ledger.clear();
       for (const [k, v] of fresh) ledger.set(k, v);

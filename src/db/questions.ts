@@ -1,4 +1,5 @@
 import type { Db } from "./client.js";
+import { addRule } from "./rules.js";
 
 export interface OpenQuestion {
   id: number;
@@ -24,16 +25,91 @@ export async function openQuestionCount(db: Db): Promise<number> {
   return Number(r.rows[0]?.["n"] ?? 0);
 }
 
+/**
+ * Kinds whose rows go somewhere different each time (a Bit transfer to a friend, a cheque): asked per row and never
+ * turned into a merchant rule. Every other kind is asked once per merchant (decision 2026-12-03).
+ */
+const PER_ROW_KINDS = "('bit', 'transfer', 'check', 'cash_withdrawal', 'unknown')";
+const INCOME = "הכנסות";
+
+export interface Sibling { questionId: number; txnId: number; date: string; amount: number }
+
+/** The open category questions one answer covers: this one plus the same merchant's, in the same direction. */
+export async function questionGroup(db: Db, id: number): Promise<Sibling[]> {
+  const r = await db.execute({
+    sql: `SELECT q2.id, t2.id AS txn_id, t2.date, t2.amount FROM questions q JOIN transactions t ON t.id = q.txn_id
+          JOIN transactions t2 ON (t2.id = t.id OR (t.kind NOT IN ${PER_ROW_KINDS} AND t2.kind NOT IN ${PER_ROW_KINDS}
+            AND t2.merchant = t.merchant AND (t2.amount > 0) = (t.amount > 0)))
+          JOIN questions q2 ON q2.txn_id = t2.id AND q2.type = 'category' AND q2.answer IS NULL
+          WHERE q.id = ? AND q.type = 'category' ORDER BY t2.date, q2.id`,
+    args: [id],
+  });
+  return r.rows.map((x) => ({ questionId: Number(x["id"]), txnId: Number(x["txn_id"]), date: String(x["date"]), amount: Number(x["amount"]) }));
+}
+
+/**
+ * The owner's label for a category question: every row of the group gets it, every question of the group closes, and
+ * a merchant rule is saved so the merchant is not asked again (decision 2026-12-03: every correction becomes a rule).
+ * Per-row kinds get no rule; neither does a direction the rule could not cover (a refund labelled as an expense).
+ */
+async function fileGroup(db: Db, id: number, category: string, subcategory: string, answer: string, note: string | null): Promise<void> {
+  const group = await questionGroup(db, id);
+  if (!group.length) throw new Error(`question ${id} not found or already answered`);
+  for (const g of group) {
+    await db.execute({ sql: "UPDATE transactions SET category = ?, subcategory = ?, confidence = 1, categorized_by = 'owner' WHERE id = ?", args: [category, subcategory, g.txnId] });
+    await db.execute({ sql: "UPDATE questions SET answer = ?, note = ?, answered_at = datetime('now') WHERE id = ?", args: [answer, g.questionId === id ? note : `same merchant as question ${id}`, g.questionId] });
+  }
+  const t = await db.execute({ sql: `SELECT merchant, amount, kind NOT IN ${PER_ROW_KINDS} AS grouped FROM transactions WHERE id = ?`, args: [group.find((g) => g.questionId === id)!.txnId] });
+  const row = t.rows[0]!;
+  const coversDirection = (Number(row["amount"]) > 0) !== (category === INCOME);
+  if (Number(row["grouped"]) === 1 && coversDirection) {
+    await addRule(db, { pattern: String(row["merchant"]), amount: null, txnHash: null, category, subcategory, note: "answered question" }, note ?? "owner");
+  }
+}
+
+export async function getQuestion(db: Db, id: number): Promise<OpenQuestion | null> {
+  const r = await db.execute({ sql: "SELECT id, txn_id, type, text, options FROM questions WHERE id = ?", args: [id] });
+  const row = r.rows[0];
+  return row ? { id: Number(row["id"]), txnId: Number(row["txn_id"]), type: String(row["type"]), text: String(row["text"]), options: JSON.parse(String(row["options"])) as string[] } : null;
+}
+
+const ROW_MONTH = `CASE WHEN t.kind = 'installment' AND t.billing_date IS NOT NULL
+  THEN strftime('%Y-%m', t.billing_date, 'start of month', '-1 month') ELSE substr(t.date, 1, 7) END`;
+
+/**
+ * Undo of a category answer (decision 2026-12-03): the question and the questions it closed for the same merchant
+ * open again, their rows lose the owner's label, and the merchant rule the answer saved is switched off (kept, never
+ * deleted). Refused once any of those rows belongs to a closed month, whose sheet already holds the label.
+ */
+export async function undoAnswer(db: Db, id: number): Promise<"undone" | "not_answered" | "month_closed"> {
+  const q = await db.execute({ sql: "SELECT q.answer, t.merchant FROM questions q JOIN transactions t ON t.id = q.txn_id WHERE q.id = ? AND q.type = 'category'", args: [id] });
+  const row = q.rows[0];
+  if (!row || row["answer"] === null) return "not_answered";
+  const answer = String(row["answer"]);
+  const group = await db.execute({
+    sql: `SELECT q.id, q.txn_id, EXISTS (SELECT 1 FROM month_runs m WHERE m.month = ${ROW_MONTH} AND m.stage = 'done') AS closed
+          FROM questions q JOIN transactions t ON t.id = q.txn_id
+          WHERE q.type = 'category' AND q.answer = ? AND (q.id = ? OR q.note = ?)`,
+    args: [answer, id, `same merchant as question ${id}`],
+  });
+  if (group.rows.some((g) => Number(g["closed"]) === 1)) return "month_closed";
+  for (const g of group.rows) {
+    await db.execute({ sql: "UPDATE transactions SET category = NULL, subcategory = NULL, confidence = NULL, categorized_by = NULL WHERE id = ? AND categorized_by = 'owner'", args: [Number(g["txn_id"])] });
+    await db.execute({ sql: "UPDATE questions SET answer = NULL, note = NULL, answered_at = NULL WHERE id = ?", args: [Number(g["id"])] });
+  }
+  const [category, subcategory] = answer.split(" / ");
+  await db.execute({
+    sql: "UPDATE rules SET active = 0 WHERE pattern = ? AND amount IS NULL AND txn_hash IS NULL AND category = ? AND subcategory = ? AND note = 'answered question' AND active = 1",
+    args: [String(row["merchant"]), category ?? "", subcategory ?? ""],
+  });
+  return "undone";
+}
+
 /** "אחר" on a category question, then a label from the menus: the row gets that label, the question is closed. */
 export async function answerWithLabel(db: Db, id: number, category: string, subcategory: string, note: string): Promise<void> {
-  const q = await db.execute({ sql: "SELECT txn_id FROM questions WHERE id = ? AND type = 'category' AND answer IS NULL", args: [id] });
-  const row = q.rows[0];
-  if (!row) throw new Error(`question ${id} not found or already answered`);
-  await db.execute({
-    sql: "UPDATE transactions SET category = ?, subcategory = ?, confidence = 1, categorized_by = 'owner' WHERE id = ?",
-    args: [category, subcategory, Number(row["txn_id"])],
-  });
-  await db.execute({ sql: "UPDATE questions SET answer = ?, note = ?, answered_at = datetime('now') WHERE id = ?", args: [`${category} / ${subcategory}`, note, id] });
+  const q = await db.execute({ sql: "SELECT id FROM questions WHERE id = ? AND type = 'category' AND answer IS NULL", args: [id] });
+  if (!q.rows[0]) throw new Error(`question ${id} not found or already answered`);
+  await fileGroup(db, id, category, subcategory, `${category} / ${subcategory}`, note);
 }
 
 /**
@@ -72,10 +148,8 @@ export async function answerQuestion(db: Db, id: number, answer: string, note?: 
     // "separate" (two real payments) and "keep" (paid from an account we do not import): the chat row counts as it is
   } else if (row["type"] === "category" && answer !== "other") {
     const [category, subcategory] = answer.split(" / ");
-    await db.execute({
-      sql: "UPDATE transactions SET category = ?, subcategory = ?, confidence = 1, categorized_by = 'owner' WHERE id = ?",
-      args: [category ?? "", subcategory ?? "", txnId],
-    });
+    await fileGroup(db, id, category ?? "", subcategory ?? "", answer, note ?? null);
+    return;
   }
   await db.execute({
     sql: "UPDATE questions SET answer = ?, note = ?, answered_at = datetime('now') WHERE id = ?",
