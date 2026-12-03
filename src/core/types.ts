@@ -30,6 +30,8 @@ export interface CallRequest<T = string> {
   user: string;
   schema?: ZodType<T>;
   maxTokens?: number;
+  /** Reasoning effort where the provider supports it; `low` for classification keeps latency and cost down. */
+  effort?: "low" | "medium" | "high";
   /** Free-form metadata for traces; passes through redaction. */
   meta?: Record<string, unknown>;
 }

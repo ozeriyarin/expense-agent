@@ -39,6 +39,12 @@ export async function answerQuestion(db: Db, id: number, answer: string, note?: 
     } else if (answer === "other") {
       await db.execute({ sql: "UPDATE transactions SET kind = 'unknown', excluded = 0, excluded_reason = NULL WHERE id = ?", args: [txnId] });
     } // "settlement": stays excluded as a transfer
+  } else if (row["type"] === "category" && answer !== "other") {
+    const [category, subcategory] = answer.split(" / ");
+    await db.execute({
+      sql: "UPDATE transactions SET category = ?, subcategory = ?, confidence = 1, categorized_by = 'owner' WHERE id = ?",
+      args: [category ?? "", subcategory ?? "", txnId],
+    });
   }
   await db.execute({
     sql: "UPDATE questions SET answer = ?, note = ?, answered_at = datetime('now') WHERE id = ?",

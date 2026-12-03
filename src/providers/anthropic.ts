@@ -43,9 +43,10 @@ export class AnthropicProvider implements Provider {
       let text = "";
       let output: T;
       let usage: Anthropic.Usage;
+      const effort = request.effort ? { effort: request.effort } : {};
       if (request.schema) {
         const r = await this.client.messages.parse(
-          { ...base, output_config: { format: zodOutputFormat(request.schema) } },
+          { ...base, output_config: { ...effort, format: zodOutputFormat(request.schema) } },
           { signal },
         );
         if (r.stop_reason === "refusal") throw new CoreError("anthropic refusal", "fatal");

@@ -43,7 +43,7 @@ export interface Placement {
   total: number;
 }
 
-const FREE = /^רשמו (הוצאה|הכנסה|השקעה) בלחיצה$/;
+export const FREE = /^רשמו (הוצאה|הכנסה|השקעה) בלחיצה$/;
 
 export function normLabel(s: string | null | undefined): string {
   return (s ?? "").toLowerCase().replace(/[\s\-–_'"״׳.]/g, "");
