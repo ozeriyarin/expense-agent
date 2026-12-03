@@ -6,7 +6,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
 import type { Ladder, Step } from "../../src/core/index.js";
 import { ROLLING_MONTHS, examplesFrom, readEvalSet, splitByMerchant, writeMonth } from "../../src/eval/dataset.js";
-import { estimateEval, formatReport, runEval } from "../../src/eval/run.js";
+import { LADDERS } from "../../src/core/ladders.js";
+import { estimateEval, formatMisses, formatReport, onlyProviders, runEval } from "../../src/eval/run.js";
 import { formulaComponents, matchTruth, sheetLines, type TruthRow } from "../../src/eval/truth.js";
 import type { Transaction } from "../../src/parsers/types.js";
 import { BrainProvider } from "../fixtures/brain-provider.js";
@@ -100,7 +101,7 @@ describe("matrix run", () => {
       "fake-cheap": (m) => (m === "סופר בדיוני" ? { category: SUPER, subcategory: "קניות בסופר", confidence: 0.9 } : { category: SUPER, subcategory: "פארם", confidence: m === "חנות מסתורית" ? 0.5 : 0.9 }),
       "fake-strong": () => ({ category: SUPER, subcategory: "קניות בסופר", confidence: 0.95 }),
     });
-    const reports = await runEval({ test, taxonomy, examples: [], providers: { fake }, hardUsd: 1, ladders });
+    const reports = await runEval({ test, taxonomy, examples: [], providers: { fake }, hardUsd: 1, ladders, steps: ["categorize", "escalate"] });
     expect(reports.map((r) => r.model)).toEqual(["fake-cheap", "fake-strong"]); // gemini not configured: skipped
     const [cheap, strong] = reports;
     expect(cheap).toMatchObject({ pairs: 3, answered: 3, categoryAccuracy: 1, subcategoryAccuracy: 1, failedBatches: 0 });
@@ -113,8 +114,29 @@ describe("matrix run", () => {
     expect(formatReport(reports)).toContain("| categorize | fake-cheap | 3 | 100.0% |");
   });
 
+  it("lists every miss for the private error file, confident ones first and marked", async () => {
+    const fake = new BrainProvider({
+      "fake-cheap": (m) => (m === "חנות מסתורית" ? "skip" : { category: SUPER, subcategory: "קניות בסופר", confidence: m === "פארם בדיוני" ? 0.9 : 0.6 }),
+      "fake-strong": () => "skip",
+    });
+    const [cheap] = await runEval({ test, taxonomy, examples: [], providers: { fake }, hardUsd: 1, ladders, steps: ["categorize"] });
+    expect(cheap!.misses).toEqual([
+      { merchant: "פארם בדיוני", amount: 50, truth: `${SUPER} / פארם`, answer: `${SUPER} / קניות בסופר`, confidence: 0.9, accepted: true },
+      { merchant: "חנות מסתורית", amount: 9, truth: `${SUPER} / פארם`, answer: null, confidence: null, accepted: false },
+    ]);
+    const text = formatMisses([cheap!]);
+    expect(text.indexOf("פארם בדיוני")).toBeLessThan(text.indexOf("חנות מסתורית"));
+    expect(text).toContain("| 0.90 ** |");
+  });
+
+  it("keeps only the chosen providers' rungs", () => {
+    const real = onlyProviders(LADDERS, ["anthropic"]);
+    expect(real.categorize.map((r) => r.model)).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
+    expect(real.escalate.map((r) => r.model)).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
+  });
+
   it("estimates the matrix before any call", () => {
-    const e = estimateEval(test, taxonomy, [], ladders);
+    const e = estimateEval(test, taxonomy, [], ladders, ["categorize", "escalate"]);
     expect(e).toMatchObject({ pairs: 3, calls: 1 });
     expect(e.perRung.map((r) => r.model)).toEqual(["fake-cheap", "gemini-flash", "fake-strong"]);
     expect(e.totalUsd).toBeGreaterThan(0);

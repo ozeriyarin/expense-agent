@@ -49,6 +49,8 @@ export interface CategorizeDeps {
   /** Called once per finished batch, so a failed run resumes from the rows still without a category. */
   save: (rows: Categorized[]) => Promise<void>;
   threshold?: number;
+  /** Second pass on the escalate ladder for unsure rows. Off since Sonnet 5.5 runs first (decision 2026-12-03). */
+  escalate?: boolean;
   batchSize?: number;
   concurrency?: number;
   signal?: AbortSignal;
@@ -70,6 +72,15 @@ interface Group {
   key: string;
   rows: CatRow[];
   prompt: PromptRow;
+}
+
+/**
+ * Money moved to a person (Bit, PayBox, a cheque, a bank transfer) says nothing about what it paid for, so it is
+ * always asked unless a merchant-map rule covers it (decision 2026-12-03). The model's guess is still offered first.
+ */
+export function alwaysAsk(row: Pick<CatRow, "merchant" | "kind">): boolean {
+  if (row.kind === "bit" || row.kind === "check" || row.kind === "transfer") return true;
+  return /(^|[^a-z])bit([^a-z]|$)|paybox|פייבוקס|(^|\s)ביט(\s|$)/i.test(row.merchant);
 }
 
 const groupKey = (r: CatRow) => `${normLabel(r.merchant)}|${r.amount.toFixed(2)}`;
@@ -110,13 +121,14 @@ export async function categorize(rows: readonly CatRow[], deps: CategorizeDeps):
   result.newMerchants = [...new Set(rest.filter((r) => !known.has(normLabel(r.merchant))).map((r) => r.merchant))].sort();
 
   const cached = cachedBlock(deps.taxonomy, deps.examples);
-  const accept = (g: Guess) => g.confidence >= threshold && !g.isNewLabel && isKnownLabel(deps.taxonomy, g.category, g.subcategory);
+  const accept = (g: Guess, group: Group) =>
+    !alwaysAsk(group.rows[0]!) && g.confidence >= threshold && !g.isNewLabel && isKnownLabel(deps.taxonomy, g.category, g.subcategory);
 
   const pass = async (step: Step, items: Group[], by: CategorizedBy) => {
     const unsure: Array<{ group: Group; guess: Guess | null }> = [];
     const outcome = await runBatches(
       items,
-      { batchSize: deps.batchSize ?? 20, concurrency: deps.concurrency ?? 4, ...(deps.signal && { signal: deps.signal }) },
+      { batchSize: deps.batchSize ?? 20, concurrency: deps.concurrency ?? 4, warmup: true, ...(deps.signal && { signal: deps.signal }) },
       async (batch, _i, signal) => {
         result.modelCalls += 1;
         const r = await deps.core.call<ModelOutput>(step, buildRequest(cached, batch.map((g) => g.prompt)), signal);
@@ -126,7 +138,7 @@ export async function categorize(rows: readonly CatRow[], deps: CategorizeDeps):
         for (const group of batch) {
           const a = answers.get(group.prompt.id);
           const guess: Guess | null = a ? { category: a.category, subcategory: a.subcategory.trim(), isNewLabel: a.isNewLabel, confidence: Math.min(1, Math.max(0, a.confidence)) } : null;
-          if (guess && accept(guess)) {
+          if (guess && accept(guess, group)) {
             for (const row of group.rows) done.push({ id: row.id, category: guess.category, subcategory: guess.subcategory, confidence: guess.confidence, by });
           } else notYet.push({ group, guess });
         }
@@ -140,12 +152,17 @@ export async function categorize(rows: readonly CatRow[], deps: CategorizeDeps):
     return { unsure, failed };
   };
 
-  // 3. Haiku.
+  // 3. The categorize ladder (Sonnet 5.5 first since the 2026-12-03 eval).
   const first = await pass("categorize", [...groups.values()], "model");
   result.pending.push(...first.failed.flatMap((g) => g.rows.map((r) => r.id)));
 
-  // 4. Sonnet for the unsure ones; 5. still unsure -> question with the best guess. A failed escalation stays pending.
-  if (first.unsure.length > 0) {
+  // 4. Optional second pass on the escalate ladder; 5. still unsure -> question with the best guess.
+  // A failed escalation stays pending. Rows that always ask skip the second pass: no model can know them.
+  const toEscalate = deps.escalate ? first.unsure.filter((u) => !alwaysAsk(u.group.rows[0]!)) : [];
+  const escalated = new Set(toEscalate.map((u) => u.group.key));
+  for (const u of first.unsure) if (!escalated.has(u.group.key)) for (const row of u.group.rows) result.questions.push({ id: row.id, guess: u.guess });
+  if (toEscalate.length > 0) {
+    const first = { unsure: toEscalate };
     const second = await pass("escalate", first.unsure.map((u) => u.group), "escalated");
     const firstGuess = new Map(first.unsure.map((u) => [u.group.key, u.guess]));
     for (const u of second.unsure) for (const row of u.group.rows) result.questions.push({ id: row.id, guess: u.guess ?? firstGuess.get(u.group.key) ?? null });

@@ -1,6 +1,6 @@
 import type { Usage } from "./types.js";
 
-/** USD per 1M tokens. Cached 2026-11-10 from the Claude API reference; Gemini row is a placeholder to verify. */
+/** USD per 1M tokens. Claude rows from the Claude API reference (2026-11-10); Gemini row checked 2026-12-03 against ai.google.dev pricing for gemini-3.5-flash-lite (cache read still unverified). */
 export interface Price {
   input: number;
   output: number;

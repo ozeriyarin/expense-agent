@@ -6,7 +6,7 @@ const DEFAULT_MAX_TOKENS = 1024;
 
 /** Ladder rungs use the logical name `gemini-flash`; the real model id is configured here (verify at first call). */
 export const GEMINI_MODELS: Record<string, string> = {
-  "gemini-flash": process.env["GEMINI_FLASH_MODEL"] ?? "gemini-2.5-flash",
+  "gemini-flash": process.env["GEMINI_FLASH_MODEL"] ?? "gemini-3.5-flash-lite",
 };
 
 function toCoreError(error: unknown): CoreError {

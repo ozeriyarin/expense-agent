@@ -1,3 +1,4 @@
+import { alwaysAsk } from "../categorize/index.js";
 import { buildRequest, cachedBlock, type Example, type ModelOutput, type PromptRow } from "../categorize/prompt.js";
 import { matchRule, type Rule } from "../categorize/rules.js";
 import { isKnownLabel, type Taxonomy } from "../categorize/taxonomy.js";
@@ -6,7 +7,13 @@ import { createCore, LADDERS, PRICING, type CallLogEntry, type Ladder, type Prov
 import { normLabel } from "../export/month-sheet.js";
 import type { TruthRow } from "./truth.js";
 
-export const EVAL_STEPS: Step[] = ["categorize", "escalate"];
+// Only the categorize ladder since Sonnet runs first (2026-12-03); its rungs are Sonnet, Haiku, Gemini.
+export const EVAL_STEPS: Step[] = ["categorize"];
+
+/** Keeps only the rungs of the given providers, so the estimate and the run cover the same models. */
+export function onlyProviders(ladders: Record<Step, Ladder>, providers: readonly ProviderName[]): Record<Step, Ladder> {
+  return Object.fromEntries(Object.entries(ladders).map(([step, ladder]) => [step, ladder.filter((r) => providers.includes(r.provider))])) as unknown as Record<Step, Ladder>;
+}
 const THRESHOLD = 0.8;
 
 interface Pair {
@@ -41,6 +48,18 @@ export interface RungReport {
   costUsd: number;
   cacheHitRate: number;
   failedBatches: number;
+  /** Every pair the model got wrong or left out: for the private error list, never printed. */
+  misses: Miss[];
+}
+
+export interface Miss {
+  merchant: string;
+  amount: number;
+  truth: string;
+  answer: string | null;
+  confidence: number | null;
+  /** The pipeline would have filed this wrong label without asking. */
+  accepted: boolean;
 }
 
 export interface EvalInput {
@@ -81,19 +100,26 @@ export async function runEval(input: EvalInput): Promise<RungReport[]> {
         log: (e) => log.push(e),
       });
       const answers = new Map<string, ModelOutput["rows"][number]>();
-      const outcome = await runBatches(pairs, { batchSize: input.batchSize ?? 20, concurrency: input.concurrency ?? 4 }, async (batch, _i, signal) => {
+      const outcome = await runBatches(pairs, { batchSize: input.batchSize ?? 20, concurrency: input.concurrency ?? 4, warmup: true }, async (batch, _i, signal) => {
         const r = await core.call<ModelOutput>(step, buildRequest(cached, batch.map((p) => p.prompt)), signal);
         for (const a of r.output.rows) answers.set(a.id, a);
       });
       let cat = 0, sub = 0, accepted = 0, acceptedRight = 0;
+      const misses: Miss[] = [];
       for (const p of pairs) {
         const a = answers.get(p.prompt.id);
-        if (!a) continue;
+        const truthLabel = `${p.truth.category} / ${p.truth.subcategory}`;
+        if (!a) {
+          misses.push({ merchant: p.truth.merchant, amount: p.truth.amount, truth: truthLabel, answer: null, confidence: null, accepted: false });
+          continue;
+        }
         const catOk = a.category === p.truth.category;
         const subOk = catOk && a.subcategory.trim() === p.truth.subcategory;
         if (catOk) cat += 1;
+        const wouldAccept = !alwaysAsk(p.truth) && a.confidence >= THRESHOLD && !a.isNewLabel && isKnownLabel(input.taxonomy, a.category, a.subcategory.trim());
         if (subOk) sub += 1;
-        if (a.confidence >= THRESHOLD && !a.isNewLabel && isKnownLabel(input.taxonomy, a.category, a.subcategory.trim())) {
+        else misses.push({ merchant: p.truth.merchant, amount: p.truth.amount, truth: truthLabel, answer: `${a.category} / ${a.subcategory.trim()}${a.isNewLabel ? " (new)" : ""}`, confidence: a.confidence, accepted: wouldAccept });
+        if (wouldAccept) {
           accepted += 1;
           if (subOk) acceptedRight += 1;
         }
@@ -107,7 +133,7 @@ export async function runEval(input: EvalInput): Promise<RungReport[]> {
         categoryAccuracy: ratio(cat, pairs.length), subcategoryAccuracy: ratio(sub, pairs.length),
         acceptedShare: ratio(accepted, pairs.length), acceptedAccuracy: ratio(acceptedRight, accepted),
         p50Ms: percentile(log.map((e) => e.latencyMs), 50), p95Ms: percentile(log.map((e) => e.latencyMs), 95),
-        costUsd: cost, cacheHitRate: ratio(read, allIn), failedBatches: outcome.errors.length,
+        costUsd: cost, cacheHitRate: ratio(read, allIn), failedBatches: outcome.errors.length, misses,
       });
     }
   }
@@ -145,6 +171,17 @@ export function estimateEval(test: readonly TruthRow[], taxonomy: Taxonomy, exam
   };
   const perRung = steps.flatMap((step) => ladders[step].map((rung) => ({ step, model: rung.model, usd: cost(rung) })));
   return { pairs: pairs.length, calls, prefixTokens, perRung, totalUsd: perRung.reduce((s, r) => s + r.usd, 0) };
+}
+
+/** Private error list: one table per rung, the confident misses first (they are the ones that would be filed wrong). */
+export function formatMisses(reports: readonly RungReport[]): string {
+  return reports
+    .map((r) => {
+      const rows = [...r.misses].sort((a, b) => (b.confidence ?? -1) - (a.confidence ?? -1));
+      const lines = rows.map((m) => `| ${m.merchant} | ${m.amount} | ${m.truth} | ${m.answer ?? "(no answer)"} | ${m.confidence === null ? "" : m.confidence.toFixed(2)}${m.accepted ? " **" : ""} |`);
+      return [`## ${r.step} / ${r.model} (${rows.length} misses; ** = would be filed without asking)`, "", "| Merchant | Amount | Sheet | Model | Confidence |", "|---|---|---|---|---|", ...lines].join("\n");
+    })
+    .join("\n\n");
 }
 
 const pct = (n: number) => `${(n * 100).toFixed(1)}%`;

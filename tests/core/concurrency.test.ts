@@ -9,6 +9,17 @@ describe("runBatches (criterion 8)", () => {
     expect(() => chunk([1], 0)).toThrow();
   });
 
+  it("with warm-up, finishes the first batch before any other starts (so later calls read the prompt cache)", async () => {
+    const events: string[] = [];
+    await runBatches([1, 2, 3, 4], { batchSize: 1, concurrency: 4, warmup: true }, async (batch) => {
+      events.push(`start ${batch[0]}`);
+      await tick();
+      events.push(`end ${batch[0]}`);
+    });
+    expect(events.slice(0, 2)).toEqual(["start 1", "end 1"]);
+    expect(events.slice(2, 5).every((e) => e.startsWith("start"))).toBe(true);
+  });
+
   it("runs batches under the concurrency limit and reports progress", async () => {
     const items = Array.from({ length: 45 }, (_, i) => i);
     let running = 0;

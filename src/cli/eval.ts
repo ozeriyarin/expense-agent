@@ -11,7 +11,8 @@ import { parseCsv } from "../categorize/rules.js";
 import type { Provider, ProviderName } from "../core/types.js";
 import { active, dedup } from "../dedup/index.js";
 import { examplesFrom, readEvalSet, splitByMerchant, writeMonth } from "../eval/dataset.js";
-import { estimateEval, formatReport, ruleConflicts, runEval, testPairs } from "../eval/run.js";
+import { LADDERS } from "../core/ladders.js";
+import { estimateEval, formatMisses, formatReport, onlyProviders, ruleConflicts, runEval, testPairs } from "../eval/run.js";
 import { parseRules } from "../categorize/rules.js";
 import { HEBREW_MONTHS, matchTruth, sheetLines, sheetNameOf, snapshotOf } from "../eval/truth.js";
 import { parseExport, type Transaction } from "../parsers/index.js";
@@ -77,7 +78,11 @@ if (all.length === 0) {
 }
 const { train, test } = splitByMerchant(all);
 const examples = examplesFrom(train);
-const estimate = estimateEval(test, taxonomy, examples);
+// --providers anthropic,gemini limits both the estimate and the run to those rungs (default: every provider).
+const pFlag = args.indexOf("--providers");
+const only = (pFlag >= 0 ? (args[pFlag + 1] ?? "") : "anthropic,gemini").split(",").filter(Boolean) as ProviderName[];
+const ladders = onlyProviders(LADDERS, only);
+const estimate = estimateEval(test, taxonomy, examples, ladders);
 const months = [...new Set(all.map((r) => r.month))].sort();
 
 console.log(`eval set: ${months.join(", ")}; ${all.length} rows -> ${examples.length} examples, ${test.length} test rows (${estimate.pairs} unique pairs, ${estimate.calls} calls per rung)`);
@@ -112,11 +117,14 @@ if (estimate.totalUsd > maxUsd) {
   process.exit(1);
 }
 const providers: Partial<Record<ProviderName, Provider>> = {};
-if (process.env["ANTHROPIC_API_KEY"]) providers.anthropic = new AnthropicProvider();
-if (process.env["GEMINI_API_KEY"]) providers.gemini = new GeminiProvider();
-if (!providers.gemini) console.log("GEMINI_API_KEY not set: Gemini rungs are skipped");
-const reports = await runEval({ test, taxonomy, examples, providers, hardUsd: maxUsd });
+if (only.includes("anthropic") && process.env["ANTHROPIC_API_KEY"]) providers.anthropic = new AnthropicProvider();
+if (only.includes("gemini") && process.env["GEMINI_API_KEY"]) providers.gemini = new GeminiProvider();
+if (only.includes("gemini") && !providers.gemini) console.log("GEMINI_API_KEY not set: Gemini rungs are skipped");
+const reports = await runEval({ test, taxonomy, examples, providers, hardUsd: maxUsd, ladders });
 const table = formatReport(reports);
-const out = join(reportsDir, `eval-${new Date().toISOString().slice(0, 10)}.md`);
+const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+const out = join(reportsDir, `eval-${stamp}.md`);
+const errors = join(reportsDir, `eval-errors-${stamp}.md`);
 writeFileSync(out, `# Categorizer eval\n\nMonths: ${months.join(", ")}. Test pairs: ${estimate.pairs}.\n\n${table}\n`, "utf8");
-console.log(`${table}\n\nspent ${reports.reduce((s, r) => s + r.costUsd, 0).toFixed(4)} USD; report: ${out}`);
+writeFileSync(errors, `# Categorizer eval misses (private)\n\n${formatMisses(reports)}\n`, "utf8");
+console.log(`${table}\n\nspent ${reports.reduce((s, r) => s + r.costUsd, 0).toFixed(4)} USD; report: ${out}; misses: ${errors}`);

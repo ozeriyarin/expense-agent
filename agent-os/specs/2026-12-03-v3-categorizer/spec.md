@@ -21,11 +21,14 @@ for categorizing.
 2. **Merchant map (free).** Pattern match, and when the rule names an amount, merchant + amount. Confidence 1,
    `categorized_by = rule`. A rule without an amount covers one direction: income rules money in, the rest money
    out. Renamed labels are read through the private alias list (`seed/label-aliases.csv`).
-3. **Model, Haiku 5.5.** Only rows no rule covered. Identical (merchant, amount) pairs are sent once.
-   Batches of 20 rows, run in parallel through `core/concurrency` (p-limit, 4 at a time). Effort `low` with the default adaptive
-   thinking (Sonnet 5.5 rejects disabled thinking with a 400, and one prompt serves both ladders). Structured output (zod): `{ id, category (enum of 12), subcategory, isNewLabel, confidence }`.
-4. **Escalation, Sonnet 5.5.** Rows under the confidence threshold, with a label outside the list, a proposed new
-   label, or no answer, are sent again in batches of 20 (one call for a normal month).
+3. **Model, Sonnet 5.5 first (decision 2026-12-03, from the eval; Haiku 5.5 and Gemini are the fallbacks).** Only rows
+   no rule covered. Identical (merchant, amount) pairs are sent once. Batches of 20 rows: one warm-up call, then the
+   rest 4 at a time, so every later call reads the prompt cache. Effort `low` with the default adaptive thinking
+   (Sonnet 5.5 rejects disabled thinking with a 400). Structured output (zod):
+   `{ id, category (enum of 12), subcategory, isNewLabel, confidence }`.
+4. **Always-ask rows.** Money moved to a person (Bit, PayBox, cheque, bank transfer) is never accepted from a model;
+   it becomes a question with the guess offered first, unless a rule covers it. An optional second pass on the
+   escalate ladder exists (`escalate: true`) but is off.
 5. **Question.** Still under the threshold after escalation: a question for the owner (`questions` table).
    The export never runs with open questions (completeness gate).
 6. **Persist per batch.** Each batch's results are written to the DB as soon as they arrive, so a failed run

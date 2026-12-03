@@ -10,7 +10,7 @@ export const SONNET_LADDER: Ladder = [sonnet, haiku, gemini];
 
 export const LADDERS: Record<Step, Ladder> = {
   guard: HAIKU_LADDER,
-  categorize: HAIKU_LADDER,
+  categorize: SONNET_LADDER, // Sonnet first since the 2026-12-03 eval: +17 points on unseen merchants, ~0.07 USD a month
   escalate: SONNET_LADDER,
   ask: SONNET_LADDER,
   report: SONNET_LADDER,

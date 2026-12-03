@@ -8,6 +8,11 @@ export interface BatchOptions {
   signal?: AbortSignal;
   tracer?: Tracer;
   onProgress?: (done: number, total: number) => void;
+  /**
+   * Run the first batch alone, then the rest in parallel. With prompt caching, parallel first calls each write the
+   * cache (the eval measured 35% hits cold); one warm-up call lets every later call read it.
+   */
+  warmup?: boolean;
 }
 
 export interface BatchOutcome<R> {
@@ -38,8 +43,7 @@ export async function runBatches<T, R>(
   const errors: Array<{ index: number; error: unknown }> = [];
   let done = 0;
 
-  await Promise.all(
-    batches.map((batch, index) =>
+  const runOne = (batch: T[], index: number) =>
       limit(async () => {
         if (controller.signal.aborted) {
           errors.push({ index, error: controller.signal.reason ?? new Error("aborted") });
@@ -55,9 +59,11 @@ export async function runBatches<T, R>(
             options.onProgress?.(done, batches.length);
           }
         });
-      }),
-    ),
-  );
+      });
+  const indexed = batches.map((batch, index) => ({ batch, index }));
+  const first = options.warmup && indexed.length > 1 ? indexed.slice(0, 1) : [];
+  for (const b of first) await runOne(b.batch, b.index);
+  await Promise.all(indexed.slice(first.length).map((b) => runOne(b.batch, b.index)));
   errors.sort((a, b) => a.index - b.index);
   return { results, errors, batches: batches.length };
 }

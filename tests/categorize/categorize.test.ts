@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categorize, matchRule, parseRules, serializeRules, taxonomyFromSheets, type CatRow, type Rule } from "../../src/categorize/index.js";
+import { alwaysAsk, categorize, matchRule, parseRules, serializeRules, taxonomyFromSheets, type CatRow, type Rule } from "../../src/categorize/index.js";
 import { SYSTEM, cachedBlock, outputSchema } from "../../src/categorize/prompt.js";
 import { createCore, type Ladder, type Step } from "../../src/core/index.js";
 import { BrainProvider, type Answer, type Brain } from "../fixtures/brain-provider.js";
@@ -108,7 +108,7 @@ describe("categorize pipeline", () => {
     });
     const saved: number[][] = [];
     const rows = [row(1, "סופר בדיוני"), row(2, "פארם בדיוני"), row(3, "פארם בדיוני"), row(4, "קולנוע בדיוני"), row(5, "חנות מסתורית"), row(6, "משהו", 0)];
-    const r = await categorize(rows, { core, taxonomy, rules, examples: [{ merchant: "פארם בדיוני", amount: null, category: "סופר, מזון ופארם", subcategory: "פארם" }], save: async (c) => { saved.push(c.map((x) => x.id)); } });
+    const r = await categorize(rows, { core, taxonomy, rules, examples: [{ merchant: "פארם בדיוני", amount: null, category: "סופר, מזון ופארם", subcategory: "פארם" }], escalate: true, save: async (c) => { saved.push(c.map((x) => x.id)); } });
 
     expect(r.categorized.map((c) => [c.id, c.subcategory, c.by])).toEqual([[1, "קניות בסופר", "rule"], [2, "פארם", "model"], [3, "פארם", "model"], [4, "קולנוע", "escalated"]]);
     expect(r.questions).toEqual([{ id: 5, guess: { category: "אחרות/חריגות", subcategory: "תווית חדשה", isNewLabel: true, confidence: 0.9 } }]);
@@ -119,6 +119,29 @@ describe("categorize pipeline", () => {
     expect(provider.calls[0]!.request.user.split("\n")).toHaveLength(3);
     expect(provider.calls.every((c) => c.request.effort === "low" && c.request.system === SYSTEM && c.request.cached === provider.calls[0]!.request.cached)).toBe(true);
     expect(r.modelCalls).toBe(2);
+  });
+
+  it("by default makes one pass and asks about the unsure, with the guess offered first", async () => {
+    const { provider, core } = setup({ "fake-cheap": (m) => (m === "ודאי" ? sure("פארם") : { ...sure("פארם"), confidence: 0.4 }), "fake-strong": () => sure("פארם") });
+    const r = await categorize([row(1, "ודאי"), row(2, "לא ודאי")], { core, taxonomy, rules: [], examples: [], save: async () => {} });
+    expect(provider.calls.map((c) => c.model)).toEqual(["fake-cheap"]);
+    expect(r.categorized.map((c) => c.id)).toEqual([1]);
+    expect(r.questions).toEqual([{ id: 2, guess: { ...sure("פארם"), isNewLabel: false, confidence: 0.4 } }]);
+  });
+
+  it("always asks about Bit, PayBox, cheques and transfers unless a rule covers them, even when the model is sure", async () => {
+    expect(alwaysAsk({ merchant: "העברה ב BIT בנק", kind: "purchase" })).toBe(true);
+    expect(alwaysAsk({ merchant: "PAYBOX", kind: "purchase" })).toBe(true);
+    expect(alwaysAsk({ merchant: "שיק", kind: "check" })).toBe(true);
+    expect(alwaysAsk({ merchant: "ORBITAL STORE", kind: "purchase" })).toBe(false);
+    expect(alwaysAsk({ merchant: "ביטוח בדיוני", kind: "direct_debit" })).toBe(false);
+
+    const { provider, core } = setup({ "fake-cheap": () => sure("פארם"), "fake-strong": () => sure("פארם") });
+    const bitRule: Rule = { pattern: "BIT", amount: 33, txnHash: null, category: "סופר, מזון ופארם", subcategory: "פארם", note: "" };
+    const r = await categorize([row(1, "העברה ב BIT בנק", 33), row(2, "העברה ב BIT בנק", 44)], { core, taxonomy, rules: [bitRule], examples: [], escalate: true, save: async () => {} });
+    expect(r.categorized.map((c) => [c.id, c.by])).toEqual([[1, "rule"]]);
+    expect(r.questions.map((q) => q.id)).toEqual([2]);
+    expect(provider.calls.map((c) => c.model)).toEqual(["fake-cheap"]); // never escalated
   });
 
   it("treats a missing answer or an unknown label as unsure", async () => {
