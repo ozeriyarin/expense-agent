@@ -1,0 +1,299 @@
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, join } from "node:path";
+import * as XLSX from "xlsx";
+import { categorize, type Taxonomy } from "../categorize/index.js";
+import type { Example } from "../categorize/prompt.js";
+import { balanceOf, type Totals } from "../chat/ledger.js";
+import type { Core } from "../core/index.js";
+import type { Db } from "../db/client.js";
+import { loadUncategorized, saveCategorized, saveCategoryQuestions } from "../db/categorize.js";
+import { mergeChatInto } from "../db/questions.js";
+import { importFiles } from "../db/import.js";
+import { loadRules } from "../db/rules.js";
+import type { DedupedTransaction } from "../dedup/index.js";
+import { HEBREW_MONTHS, sheetNameOf, snapshotOf } from "../eval/truth.js";
+import { planMonth, type Line, type Placement } from "../export/month-sheet.js";
+import { editWorkbookCells } from "../export/xlsx-cells.js";
+import { runGate, sheetValue, type CheckResult, type Outcome } from "../gate/index.js";
+import { parseExport, type ParseResult } from "../parsers/index.js";
+
+/** Where a month's run stopped (spec v5-month). Running again continues from the first stage not done. */
+export type Stage = "import" | "categorize" | "questions" | "gate" | "review" | "done";
+
+export interface MonthDeps {
+  db: Db;
+  /** EXPENSE_DATA_DIR: exports/, backups/ */
+  dataDir: string;
+  workbookPath: string;
+  taxonomy: Taxonomy;
+  examples: readonly Example[];
+  /** Needed only when the month has rows without a category. */
+  core?: Core;
+  /** Sends the questions and the approval message; without it the run says what to do instead. */
+  notify?: { questions: (txnIds: number[]) => Promise<number>; approval: (month: string, text: string) => Promise<void> };
+  log?: (line: string) => void;
+}
+
+export interface MonthResult {
+  stage: Stage;
+  message: string;
+  checks?: CheckResult[];
+}
+
+/**
+ * The month a row closes in: its date, except an installment of an earlier purchase, which belongs to the month
+ * before its billing date (the statement that charges it closes that month), as in the November run.
+ */
+export function monthOf(t: { date: string; kind: string; billingDate: string | null }): string {
+  if (t.kind !== "installment" || !t.billingDate) return t.date.slice(0, 7);
+  const [y, m] = t.billingDate.slice(0, 7).split("-").map(Number) as [number, number];
+  return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
+}
+
+const MONTH_SQL = `CASE WHEN kind = 'installment' AND billing_date IS NOT NULL
+  THEN strftime('%Y-%m', billing_date, 'start of month', '-1 month') ELSE substr(date, 1, 7) END`;
+
+export interface MonthRow extends DedupedTransaction {
+  id: number;
+  category: string | null;
+  subcategory: string | null;
+  openQuestion: boolean;
+}
+
+export async function loadMonthRows(db: Db, month: string): Promise<MonthRow[]> {
+  const r = await db.execute({
+    sql: `SELECT t.*, EXISTS (SELECT 1 FROM questions q WHERE q.txn_id = t.id AND q.answer IS NULL) AS open_q
+          FROM transactions t WHERE (${MONTH_SQL}) = ? ORDER BY t.date, t.id`,
+    args: [month],
+  });
+  return r.rows.map((x) => ({
+    id: Number(x["id"]), source: String(x["source"]) as MonthRow["source"], account: String(x["account"]), date: String(x["date"]),
+    billingDate: x["billing_date"] === null ? null : String(x["billing_date"]), merchant: String(x["merchant"]), amount: Number(x["amount"]),
+    currency: String(x["currency"]) as MonthRow["currency"], originalAmount: x["original_amount"] === null ? null : Number(x["original_amount"]),
+    originalCurrency: x["original_currency"] === null ? null : (String(x["original_currency"]) as MonthRow["currency"]),
+    kind: String(x["kind"]) as MonthRow["kind"], reference: x["reference"] === null ? null : String(x["reference"]),
+    notes: x["notes"] === null ? null : String(x["notes"]), provisional: Number(x["provisional"]) === 1, row: Number(x["id"]),
+    excluded: Number(x["excluded"]) === 1, excludedReason: (x["excluded_reason"] ?? null) as MonthRow["excludedReason"],
+    duplicateGroup: x["duplicate_group"] === null ? null : String(x["duplicate_group"]), question: null,
+    category: x["category"] === null ? null : String(x["category"]), subcategory: x["subcategory"] === null ? null : String(x["subcategory"]),
+    openQuestion: Number(x["open_q"]) === 1,
+  }));
+}
+
+export function outcomeOf(r: MonthRow): Outcome | null {
+  if (r.openQuestion) return { kind: "question", question: "open" };
+  if (r.excluded) return { kind: "excluded", reason: r.excludedReason ?? "excluded" };
+  if (r.amount === 0) return { kind: "excluded", reason: "zero amount" };
+  if (r.category) return { kind: "written", category: r.category, subcategory: r.subcategory ?? "" };
+  return null;
+}
+
+/** One line per label, one formula component per row in date order (Yarin's style: =a+b+c, refunds as -x). */
+export function linesOf(rows: readonly MonthRow[]): Line[] {
+  const lines = new Map<string, Line>();
+  for (const r of rows) {
+    const o = outcomeOf(r);
+    if (o?.kind !== "written") continue;
+    const key = `${o.category}|${o.subcategory}`;
+    const line = lines.get(key) ?? { category: o.category, subcategory: o.subcategory, amounts: [] };
+    line.amounts.push(sheetValue(r, o.category));
+    lines.set(key, line);
+  }
+  return [...lines.values()];
+}
+
+export function totalsOf(lines: readonly Line[]): Totals {
+  const t: Totals = {};
+  for (const l of lines) (t[l.category] ??= {})[l.subcategory] = Math.round(l.amounts.reduce((s, a) => s + a, 0) * 100) / 100;
+  return t;
+}
+
+export interface ChatMergeResult { merged: number; asked: number }
+
+/** A file row that a chat row could be: same sign, within 5 days, not already taken by another chat row. */
+const CANDIDATE_SQL = `SELECT id, date, merchant, amount, kind FROM transactions t
+  WHERE source <> 'chat' AND excluded = 0 AND (amount > 0) = (? > 0) AND abs(julianday(date) - julianday(?)) <= 5
+    AND NOT EXISTS (SELECT 1 FROM transactions c WHERE c.source = 'chat' AND c.excluded_reason = 'merged_with:' || t.id)
+  ORDER BY abs(julianday(date) - julianday(?)), id`;
+
+const BIT_WORDS = /bit|ביט|paybox|פייבוקס|פיי בוקס/i;
+
+/**
+ * Chat rows against the month's bank and card files (decision 2026-12-03, "exact = merge, near = ask"):
+ * one file row with the same amount within 5 days merges by itself (the file row stays and takes the chat label);
+ * a near amount, or more than one exact match, becomes a "same payment?" question; no file row at all becomes a
+ * "keep or remove" question (paid by the partner or from an account we do not import). Cash rows are info only and never reach here.
+ */
+export async function mergeChatRows(db: Db, month: string): Promise<ChatMergeResult> {
+  const chat = await db.execute({
+    sql: `SELECT id, date, amount, account FROM transactions t
+          WHERE source = 'chat' AND excluded = 0 AND substr(date, 1, 7) = ?
+            AND NOT EXISTS (SELECT 1 FROM questions q WHERE q.txn_id = t.id AND q.type = 'chat_match') ORDER BY date, id`,
+    args: [month],
+  });
+  const result: ChatMergeResult = { merged: 0, asked: 0 };
+  for (const c of chat.rows) {
+    const chatId = Number(c["id"]);
+    const amount = Number(c["amount"]);
+    const date = String(c["date"]);
+    const viaBit = c["account"] === "bit" || c["account"] === "paybox";
+    const found = await db.execute({ sql: CANDIDATE_SQL, args: [amount, date, date] });
+    const candidates = found.rows.filter((r) => !viaBit || r["kind"] === "bit" || BIT_WORDS.test(String(r["merchant"])));
+    const exact = candidates.filter((r) => Math.abs(Number(r["amount"]) - amount) < 0.005);
+    if (exact.length === 1) {
+      await mergeChatInto(db, chatId, Number(exact[0]!["id"]));
+      result.merged += 1;
+      continue;
+    }
+    const slack = Math.max(20, Math.abs(amount) * 0.25);
+    const near = exact.length > 1 ? exact : candidates.filter((r) => Math.abs(Number(r["amount"]) - amount) <= slack);
+    const options = near.length ? [...near.slice(0, 3).map((r) => `merge:${Number(r["id"])}`), "separate"] : ["keep", "remove"];
+    await db.execute({
+      sql: "INSERT OR IGNORE INTO questions (txn_id, type, text, options) VALUES (?, 'chat_match', ?, ?)",
+      args: [chatId, near.length ? "near" : "missing", JSON.stringify(options)],
+    });
+    result.asked += 1;
+  }
+  return result;
+}
+
+export function listExports(root: string): string[] {
+  if (!existsSync(root)) return [];
+  return readdirSync(root).flatMap((name) => {
+    const p = join(root, name);
+    if (statSync(p).isDirectory()) return listExports(p);
+    return extname(name).toLowerCase() === ".xlsx" && !name.startsWith("_") ? [p] : [];
+  });
+}
+
+async function getRun(db: Db, month: string) {
+  const r = await db.execute({ sql: "SELECT stage, review_path, summary, explained FROM month_runs WHERE month = ?", args: [month] });
+  const x = r.rows[0];
+  return x ? { stage: String(x["stage"]) as Stage, reviewPath: x["review_path"] === null ? null : String(x["review_path"]), explained: JSON.parse(String(x["explained"])) as string[] } : null;
+}
+
+async function setStage(db: Db, month: string, stage: Stage, extra: { reviewPath?: string; summary?: string } = {}): Promise<void> {
+  await db.execute({
+    sql: `INSERT INTO month_runs (month, stage, review_path, summary) VALUES (?, ?, ?, ?)
+          ON CONFLICT (month) DO UPDATE SET stage = excluded.stage, review_path = COALESCE(excluded.review_path, month_runs.review_path),
+            summary = COALESCE(excluded.summary, month_runs.summary), updated_at = datetime('now')`,
+    args: [month, stage, extra.reviewPath ?? null, extra.summary ?? null],
+  });
+}
+
+export async function explainCheck(db: Db, month: string, checkId: string): Promise<void> {
+  if (checkId === "open-questions") throw new Error("open questions are answered, never explained");
+  const run = await getRun(db, month);
+  const explained = [...new Set([...(run?.explained ?? []), checkId])];
+  await db.execute({
+    sql: "INSERT INTO month_runs (month, stage, explained) VALUES (?, 'gate', ?) ON CONFLICT (month) DO UPDATE SET explained = excluded.explained, updated_at = datetime('now')",
+    args: [month, JSON.stringify(explained)],
+  });
+}
+
+const money = (n: number) => `${n.toLocaleString("he-IL", { maximumFractionDigits: 2 })} ₪`;
+export const monthName = (month: string) => `${HEBREW_MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
+
+export function reviewPathOf(workbookPath: string, month: string): string {
+  const ext = extname(workbookPath);
+  return join(dirname(workbookPath), `${basename(workbookPath, ext)} - ${HEBREW_MONTHS[Number(month.slice(5, 7)) - 1]} לבדיקה${ext}`);
+}
+
+export function approvalText(month: string, lines: readonly Line[], placements: readonly Placement[], newMerchants: readonly string[]): string {
+  const b = balanceOf(totalsOf(lines));
+  const changed = placements.filter((p) => p.how !== "existing");
+  return [
+    `${monthName(month)}: עותק לבדיקה מוכן`,
+    `הכנסות ${money(b.income)} · חסכונות ${money(b.savings)} · הוצאות ${money(b.expenses)}`,
+    `מאזן ${money(b.balance)}`,
+    changed.length ? `שורות חדשות או ששמן שונה (${changed.length}):\n${changed.map((p) => `• ${p.category} / ${p.subcategory}${p.previousLabel ? ` (היה: ${p.previousLabel})` : ""}`).join("\n")}` : "אין שורות חדשות בגיליון.",
+    newMerchants.length ? `בתי עסק חדשים: ${newMerchants.length}` : "",
+    "לאשר ולהחליף את הגיליון? הקובץ המקורי נשמר בגיבוי.",
+  ].filter(Boolean).join("\n");
+}
+
+/** Runs every stage it can; stops where the owner is needed. Safe to run again at any point. */
+export async function runMonth(month: string, deps: MonthDeps): Promise<MonthResult> {
+  const log = deps.log ?? (() => {});
+  const { db } = deps;
+  const run = await getRun(db, month);
+  if (run?.stage === "done") return { stage: "done", message: `${monthName(month)} is already closed.` };
+
+  // 1. Import every export; overlaps and re-imports count once.
+  const files = listExports(join(deps.dataDir, "exports"));
+  const imported = await importFiles(db, files);
+  log(`import: ${files.length} files, ${imported.inserted} new rows, ${imported.alreadyPresent} already present, ${imported.stats.overlaps} overlapping lines counted once`);
+  await setStage(db, month, "import");
+
+  // 2. Chat rows meet their bank and card rows: exact ones merge, the rest become questions.
+  const chatMerge = await mergeChatRows(db, month);
+  if (chatMerge.merged || chatMerge.asked) log(`chat rows: ${chatMerge.merged} merged with file rows, ${chatMerge.asked} asked`);
+
+  // 3. Categorize what has no category yet.
+  const ids = new Set((await loadMonthRows(db, month)).filter((r) => !r.excluded).map((r) => r.id));
+  const todo = (await loadUncategorized(db)).filter((r) => ids.has(r.id));
+  if (todo.length) {
+    if (!deps.core) return { stage: "categorize", message: `${todo.length} rows need a category and no model is configured.` };
+    await setStage(db, month, "categorize");
+    const before = deps.core.budget.spentUsd;
+    const result = await categorize(todo, {
+      core: deps.core, taxonomy: deps.taxonomy, rules: await loadRules(db), examples: deps.examples,
+      save: (rows) => saveCategorized(db, rows),
+    });
+    await saveCategoryQuestions(db, result.questions);
+    for (const id of result.ignored) await db.execute({ sql: "UPDATE transactions SET excluded = 1, excluded_reason = 'ignored_by_rule' WHERE id = ?", args: [id] });
+    await setStage(db, month, "categorize", { summary: JSON.stringify({ newMerchants: result.newMerchants }) });
+    log(`categorize: ${result.categorized.length} filed, ${result.questions.length} questions, ${result.ignored.length} ignored by rule, ${result.modelCalls} model calls, ${(deps.core.budget.spentUsd - before).toFixed(4)} USD`);
+    if (result.pending.length) return { stage: "categorize", message: `${result.pending.length} rows failed on every model; run again to retry them.` };
+  }
+
+  // 4. Open questions stop the run.
+  const rows = await loadMonthRows(db, month);
+  const open = rows.filter((r) => r.openQuestion).map((r) => r.id);
+  if (open.length) {
+    await setStage(db, month, "questions");
+    const sent = deps.notify ? await deps.notify.questions(open) : 0;
+    return { stage: "questions", message: sent ? `${open.length} open questions sent to Telegram. Answer them, then run again.` : `${open.length} open questions. Answer them (npm run questions), then run again.` };
+  }
+
+  // 5. Plan the sheet and run the gate on the month's rows and the files that hold them.
+  const book = readFileSync(deps.workbookPath);
+  const wb = XLSX.read(book, { type: "buffer", cellFormula: true });
+  const sheetName = sheetNameOf(month);
+  const ws = wb.Sheets[sheetName];
+  if (!ws) return { stage: "gate", message: `The workbook has no sheet ${sheetName}.` };
+  const prevName = HEBREW_MONTHS[(Number(month.slice(5, 7)) + 10) % 12]!;
+  const reference = month.endsWith("-01") || !wb.Sheets[prevName] ? {} : snapshotOf(wb.Sheets[prevName]!);
+  const lines = linesOf(rows);
+  const { edits, placements } = planMonth(snapshotOf(ws), lines, reference);
+  const parsed: ParseResult[] = files.map((f) => parseExport(readFileSync(f))).filter((p) => p.transactions.some((t) => monthOf(t) === month));
+  const outcomes = new Map<DedupedTransaction, Outcome>();
+  for (const r of rows) { const o = outcomeOf(r); if (o) outcomes.set(r, o); }
+  const gate = runGate({ month, files: parsed, rows, outcomes, placements, explained: run?.explained ?? [] });
+  if (!gate.ok) {
+    await setStage(db, month, "gate");
+    return { stage: "gate", message: "The completeness gate failed; nothing was written.", checks: gate.checks };
+  }
+
+  // 6. The review copy, next to the original, which stays untouched.
+  const reviewPath = reviewPathOf(deps.workbookPath, month);
+  writeFileSync(reviewPath, editWorkbookCells(book, sheetName, edits));
+  const summary = await db.execute({ sql: "SELECT summary FROM month_runs WHERE month = ?", args: [month] });
+  const newMerchants = (JSON.parse(String(summary.rows[0]?.["summary"] ?? "{}")) as { newMerchants?: string[] }).newMerchants ?? [];
+  const text = approvalText(month, lines, placements, newMerchants);
+  await setStage(db, month, "review", { reviewPath });
+  if (deps.notify) await deps.notify.approval(month, text);
+  return { stage: "review", message: `${text}\n\nreview copy: ${reviewPath}`, checks: gate.checks };
+}
+
+/** ✓ in Telegram: back up the original, then replace it with the review copy. Refuses unless the run is at review. */
+export async function approveMonth(db: Db, month: string, workbookPath: string, backupsDir: string, today: string): Promise<string> {
+  const run = await getRun(db, month);
+  if (run?.stage !== "review" || !run.reviewPath || !existsSync(run.reviewPath)) return `${monthName(month)}: אין עותק לבדיקה שמחכה לאישור.`;
+  mkdirSync(backupsDir, { recursive: true });
+  const backup = join(backupsDir, `workbook-before-${month}-${today}.xlsx`);
+  copyFileSync(workbookPath, backup);
+  copyFileSync(run.reviewPath, workbookPath);
+  await setStage(db, month, "done");
+  return `${monthName(month)} נסגר ✓ הגיליון הוחלף, הגיבוי נשמר.`;
+}

@@ -85,6 +85,15 @@ export const SCHEMA: string[] = [
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     done_at TEXT
   )`,
+  // Where the monthly flow stopped for each month (spec v5-month): it resumes from here.
+  `CREATE TABLE IF NOT EXISTS month_runs (
+    month TEXT PRIMARY KEY,
+    stage TEXT NOT NULL,
+    review_path TEXT,
+    summary TEXT,
+    explained TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
   // Short-lived chat memory per chat: the last spending question (for follow-ups) and an awaited typed amount.
   `CREATE TABLE IF NOT EXISTS chat_state (
     chat_id TEXT NOT NULL,

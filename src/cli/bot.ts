@@ -9,6 +9,7 @@ import { openDb } from "../db/client.js";
 import { examplesFrom, readEvalSet } from "../eval/dataset.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
 import { BotApi } from "../telegram/api.js";
+import { approveMonth } from "../month/index.js";
 import { loadAliases, loadLedger, loadTaxonomy, need } from "./context.js";
 
 const allowed = new Map(
@@ -33,7 +34,22 @@ const core = createCore({
 const tg = new BotApi(need("TELEGRAM_BOT_TOKEN"));
 const db = await openDb();
 const log = (event: string, data: Record<string, unknown>) => console.log(new Date().toISOString(), event, JSON.stringify(data));
-const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger, log });
+const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger, log,
+  // ✓ on a month's review copy: replace the workbook (backup kept), then reload the months the bot answers from.
+  onApproveMonth: async (month) => {
+    try {
+      const reply = await approveMonth(db, month, need("WORKBOOK_PATH"), join(dataDir, "backups"), israelToday());
+      const fresh = loadLedger(aliases).ledger;
+      ledger.clear();
+      for (const [k, v] of fresh) ledger.set(k, v);
+      log("month.approved", { month });
+      return reply;
+    } catch (error) {
+      log("month.approve_failed", { month, message: error instanceof Error ? error.message : String(error) });
+      return "ההחלפה נכשלה. אם הגיליון פתוח באקסל, סגור אותו ולחץ שוב.";
+    }
+  },
+});
 
 if (allowed.size === 0) console.log("TELEGRAM_ALLOWED_USERS is empty: every message is ignored. Send the bot a message and copy your id from the 'chat.ignored' line.");
 console.log(`bot running for ${[...allowed.values()].join(", ") || "nobody"}; ${Object.values(taxonomy).reduce((s, l) => s + l.length, 0)} labels, ${examples.length} examples, ${ledger.size} workbook months. Ctrl+C to stop.`);

@@ -40,11 +40,13 @@ async function setup(intents: Record<string, Partial<Intent>>, reject: string[] 
   const ladders = Object.fromEntries(["guard", "categorize", "escalate", "ask", "report", "chat"].map((s) => [s, [rung]])) as Record<Step, Ladder>;
   const core = createCore({ providers: { fake: brain }, budget: { softUsd: 2, hardUsd: 3 }, ladders });
   const tg = new FakeTelegram();
-  const chat = createChat({ db, core, tg, taxonomy, cached: "ref", allowed: new Map([[OWNER, "owner"]]), today: () => "2026-11-20", ledger });
+  const approved: string[] = [];
+  const chat = createChat({ db, core, tg, taxonomy, cached: "ref", allowed: new Map([[OWNER, "owner"]]), today: () => "2026-11-20", ledger,
+    onApproveMonth: async (month) => { approved.push(month); return `${month} closed`; } });
   let n = 0;
   const say = (text: string, from = OWNER) => chat.handle({ update_id: ++n, message: { message_id: n, chat: { id: 5 }, from: { id: from }, text } });
   const tap = (data: string, messageId = 1) => chat.handle({ update_id: ++n, callback_query: { id: `cb${n}`, from: { id: OWNER }, message: { message_id: messageId, chat: { id: 5 } }, data } } as TgUpdate);
-  return { db, brain, tg, say, tap };
+  return { db, brain, tg, say, tap, approved };
 }
 
 describe("chat guards", () => {
@@ -88,11 +90,12 @@ describe("add a row", () => {
     await tap("c:1"); // a second tap does nothing
     await say("קיבלתי 50 בביט");
     await tap("c:2");
-    const rows = await db.execute("SELECT source, amount, kind, category, categorized_by, date FROM transactions ORDER BY id");
-    expect(rows.rows.map((r) => [r["source"], r["amount"], r["kind"], r["categorized_by"], r["date"]])).toEqual([
-      ["chat", 18, "purchase", "chat:owner", "2026-11-20"],
-      ["chat", -50, "bit", "chat:owner", "2026-11-20"], // a future date falls back to today
+    const rows = await db.execute("SELECT source, amount, kind, category, categorized_by, date, excluded, excluded_reason FROM transactions ORDER BY id");
+    expect(rows.rows.map((r) => [r["source"], r["amount"], r["kind"], r["categorized_by"], r["date"], r["excluded"], r["excluded_reason"]])).toEqual([
+      ["chat", 18, "purchase", "chat:owner", "2026-11-20", 1, "cash_info_only"], // cash: kept to know, the ATM withdrawal counts
+      ["chat", -50, "bit", "chat:owner", "2026-11-20", 0, null], // a future date falls back to today
     ]);
+    expect(tg.edits.find((e) => e.text.includes("נשמר לידיעה בלבד"))).toBeDefined();
     expect(tg.edits.find((e) => e.text.endsWith("כבר טופל."))).toBeDefined();
   });
 
@@ -111,7 +114,7 @@ describe("add a row", () => {
 });
 
 describe("fixing a chat row", () => {
-  const coffee = { intent: "add_row", amount: 18, description: "קפה", category: FUN, subcategory: "בתי קפה", date: "2026-11-20" } as const;
+  const coffee = { intent: "add_row", amount: 18, description: "קפה", method: "other", category: FUN, subcategory: "בתי קפה", date: "2026-11-20" } as const;
   const amountOf = async (db: Awaited<ReturnType<typeof setup>>["db"]) => (await db.execute("SELECT amount, excluded FROM transactions")).rows[0];
 
   it("puts ✏️ and 🗑 under a saved row; ✏️ then a bare number changes the amount with no model call", async () => {
@@ -210,6 +213,35 @@ describe("corrections and questions", () => {
     const q = await db.execute("SELECT answer, note FROM questions");
     expect(q.rows[0]).toMatchObject({ answer: `${SUPER} / מאפיה`, note: "telegram:owner" });
     expect((await db.execute("SELECT categorized_by FROM transactions WHERE id = 1")).rows[0]!["categorized_by"]).toBe("owner");
+  });
+
+  it("\"אחר\" opens the block and label menus, so the answer always ends in a label", async () => {
+    const { db, tg, say, tap } = await withRows({});
+    await db.execute("INSERT INTO questions (txn_id, type, text, options) VALUES (1, 'category', 'Unsure', '[\"" + SUPER + " / מאפיה\",\"other\"]')");
+    await say("שאלות");
+    await tap(tg.sent[0]!.buttons![1]![0]!.data); // אחר
+    const block = tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === FUN)!;
+    await tap(block.data);
+    await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === "בתי קפה")!.data);
+    expect(tg.edits.at(-1)!.text).toBe(`נענתה: ${FUN} / בתי קפה ✓`);
+    expect((await db.execute("SELECT subcategory, categorized_by FROM transactions WHERE id = 1")).rows[0]).toMatchObject({ subcategory: "בתי קפה", categorized_by: "owner" });
+    expect((await db.execute("SELECT answer FROM questions")).rows[0]!["answer"]).toBe(`${FUN} / בתי קפה`);
+  });
+
+  it("settlement questions show Hebrew options", async () => {
+    const { db, tg, say } = await withRows({});
+    await db.execute("INSERT INTO questions (txn_id, type, text, options) VALUES (1, 'unmatched_settlement', 'x', '[\"cash_withdrawal\",\"settlement\",\"other\"]')");
+    await say("שאלות");
+    expect(tg.sent[0]!.buttons!.flat().map((b) => b.text)).toEqual(["משיכת מזומן", "תשלום כרטיס אשראי", "אחר"]);
+  });
+
+  it("✓ on a month's review copy calls the approval; ✗ does not", async () => {
+    const { tg, tap, approved } = await withRows({});
+    await tap("M:2026-10:no");
+    expect(approved).toEqual([]);
+    await tap("M:2026-10:ok");
+    expect(approved).toEqual(["2026-10"]);
+    expect(tg.edits.at(-1)!.text).toBe("2026-10 closed");
   });
 });
 

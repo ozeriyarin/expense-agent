@@ -33,15 +33,23 @@ const chatTxn = (row: Record<string, unknown>): ChatTxn => ({
 export async function recentChatRows(db: Db, user: string, limit = 5, days = 14): Promise<ChatTxn[]> {
   const r = await db.execute({
     sql: `SELECT id, date, merchant, amount, category, subcategory FROM transactions
-          WHERE source = 'chat' AND excluded = 0 AND categorized_by = ? AND created_at >= datetime('now', ?) ORDER BY id DESC LIMIT ?`,
+          WHERE source = 'chat' AND ${LIVE} AND categorized_by = ? AND created_at >= datetime('now', ?) ORDER BY id DESC LIMIT ?`,
     args: [`chat:${user}`, `-${days} days`, limit],
   });
   return r.rows.map((row) => chatTxn(row as Record<string, unknown>));
 }
 
-/** A chat row that is still counted; bank rows are never returned, so the edit buttons can only touch chat rows. */
+/**
+ * Cash in chat is kept for the owner's information only: the ATM withdrawal in the files is the expense
+ * (decision 2026-12-03), so a cash row is stored excluded with this reason and never reaches a total or the sheet.
+ */
+export const CASH_INFO = "cash_info_only";
+/** Chat rows the owner can still see and edit: counted ones and cash rows kept for information. */
+const LIVE = `(excluded = 0 OR excluded_reason = '${CASH_INFO}')`;
+
+/** A live chat row; bank and card rows are never returned, so the edit buttons can only touch chat rows. */
 export async function chatRowById(db: Db, txnId: number): Promise<ChatTxn | null> {
-  const r = await db.execute({ sql: "SELECT id, date, merchant, amount, category, subcategory FROM transactions WHERE id = ? AND source = 'chat' AND excluded = 0", args: [txnId] });
+  const r = await db.execute({ sql: `SELECT id, date, merchant, amount, category, subcategory FROM transactions WHERE id = ? AND source = 'chat' AND ${LIVE}`, args: [txnId] });
   return r.rows[0] ? chatTxn(r.rows[0] as Record<string, unknown>) : null;
 }
 
@@ -106,9 +114,9 @@ export interface ChatRow {
 export async function insertChatRow(db: Db, pendingId: number, row: ChatRow, user: string): Promise<number> {
   const kind = row.method === "bit" || row.method === "paybox" ? "bit" : row.direction === "in" ? "unknown" : "purchase";
   const r = await db.execute({
-    sql: `INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind, notes, category, subcategory, confidence, categorized_by)
-          VALUES (?, 'chat', ?, ?, ?, ?, 'ILS', ?, ?, ?, ?, 1, ?)`,
-    args: [`chat:${pendingId}`, row.method, row.date, row.description, row.direction === "in" ? -row.amount : row.amount, kind, `chat by ${user}`, row.category, row.subcategory, `chat:${user}`],
+    sql: `INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind, notes, category, subcategory, confidence, categorized_by, excluded, excluded_reason)
+          VALUES (?, 'chat', ?, ?, ?, ?, 'ILS', ?, ?, ?, ?, 1, ?, ?, ?)`,
+    args: [`chat:${pendingId}`, row.method, row.date, row.description, row.direction === "in" ? -row.amount : row.amount, kind, `chat by ${user}`, row.category, row.subcategory, `chat:${user}`, row.method === "cash" ? 1 : 0, row.method === "cash" ? CASH_INFO : null],
   });
   return Number(r.lastInsertRowid);
 }
