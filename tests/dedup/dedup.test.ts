@@ -61,3 +61,30 @@ describe("dedup (v2-parsers criterion 8)", () => {
     expect(r.problems).toEqual(["cal row 1: invalid date", "cal row 1: invalid amount", "cal row 1: empty merchant"]);
   });
 });
+
+describe("overlapping export files (decision 2026-12-03)", () => {
+  // Exports follow the billing date, so two downloads share statements. Synthetic rows only.
+  const line = (over: Partial<Transaction>, file: string) => ({ ...tx({ billingDate: "2026-10-10", ...over }), file });
+
+  it("counts a statement line once when two files carry it", () => {
+    const r = dedup([line({}, "a.xlsx"), line({ merchant: "חנות אחרת" }, "a.xlsx"), line({}, "b.xlsx"), line({ merchant: "חנות אחרת" }, "b.xlsx")]);
+    expect(active(r).map((t) => t.file)).toEqual(["a.xlsx", "a.xlsx"]);
+    expect(r.rows.filter((t) => t.excludedReason === "file_overlap")).toHaveLength(2);
+    expect(r.stats.overlaps).toBe(2);
+  });
+
+  it("keeps a real repeat inside one file, and drops only the second file's copies of it", () => {
+    const r = dedup([line({}, "a.xlsx"), line({}, "a.xlsx"), line({}, "b.xlsx"), line({}, "b.xlsx")]);
+    expect(active(r)).toHaveLength(2);
+    expect(active(r).every((t) => t.duplicateGroup !== null)).toBe(true);
+  });
+
+  it("keeps installments: same purchase, a different billing date in each file", () => {
+    const r = dedup([line({ date: "2026-03-26", billingDate: "2026-05-10" }, "may.xlsx"), line({ date: "2026-03-26", billingDate: "2026-06-10" }, "june.xlsx")]);
+    expect(active(r)).toHaveLength(2);
+  });
+
+  it("rows without a file are never treated as an overlap", () => {
+    expect(active(dedup([line({}, "x"), tx({ billingDate: "2026-10-10" })]))).toHaveLength(2);
+  });
+});

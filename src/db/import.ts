@@ -31,7 +31,7 @@ export async function importFiles(db: Db, paths: string[]): Promise<ImportSummar
   }
 
   const statementTotals = parsed.flatMap((p) => (p.result.statementTotal === null ? [] : [{ source: p.result.source, total: p.result.statementTotal }]));
-  const deduped = dedup(parsed.flatMap((p) => p.result.transactions.map((t) => ({ ...t, _path: p.path }))), { statementTotals });
+  const deduped = dedup(parsed.flatMap((p) => p.result.transactions.map((t) => ({ ...t, _path: p.path, file: p.path }))), { statementTotals });
   let inserted = 0;
   let alreadyPresent = 0;
   const importIds = new Map<string, number>();

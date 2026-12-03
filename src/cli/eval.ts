@@ -43,10 +43,10 @@ if (command === "build") {
     process.exit(1);
   }
   const files = readdirSync(exportsDir).filter((f) => f.endsWith(".xlsx") && !f.startsWith("_"));
-  const parsed = files.map((f) => parseExport(join(exportsDir, f)));
+  const parsed = files.map((f) => ({ file: f, ...parseExport(join(exportsDir, f)) }));
   const statementTotals = parsed.flatMap((p) => (p.statementTotal === null ? [] : [{ source: p.source, total: p.statementTotal }]));
   // Month rule (decision 2026-12-01): dated in the month, plus installments of earlier purchases charged in it.
-  const rows: Transaction[] = active(dedup(parsed.flatMap((p) => p.transactions), { statementTotals })).filter(
+  const rows: Transaction[] = active(dedup(parsed.flatMap((p) => p.transactions.map((t) => ({ ...t, file: p.file }))), { statementTotals })).filter(
     (t) => t.date.startsWith(month) || (t.kind === "installment" && t.date < `${month}-01`),
   );
   const ws = readBook(need("WORKBOOK_PATH")).Sheets[sheetNameOf(month)];

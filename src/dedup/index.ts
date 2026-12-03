@@ -1,6 +1,9 @@
 import type { Source, Transaction } from "../parsers/types.js";
 
-export type ExclusionReason = "card_settlement" | "pending_duplicate";
+export type ExclusionReason = "card_settlement" | "pending_duplicate" | "file_overlap";
+
+/** A parsed row and the export file it came from; the file is what tells an overlap from a real repeat. */
+export type SourcedTransaction = Transaction & { file?: string };
 
 /** Why the agent wants Yarin's answer before a row is trusted (decision 2026-11-10, ask-when-unsure). */
 export type QuestionType = "unmatched_settlement";
@@ -43,7 +46,7 @@ export interface DedupResult {
   rows: DedupedTransaction[];
   /** Row-level validation problems; the row is still returned. Row numbers and reasons only. */
   problems: string[];
-  stats: { total: number; pendingDropped: number; settlements: number; duplicateGroups: number; questions: number };
+  stats: { total: number; pendingDropped: number; settlements: number; duplicateGroups: number; questions: number; overlaps: number };
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -60,6 +63,11 @@ export function validate(t: Transaction): string[] {
 
 function key(t: Transaction): string {
   return [t.source, t.account, t.date, t.amount.toFixed(2), t.merchant.trim().toLowerCase()].join("|");
+}
+
+/** The same statement line: key plus billing date and reference. Installments differ by billing date, so they never match. */
+function lineKey(t: Transaction): string {
+  return [key(t), t.billingDate ?? "", t.reference ?? ""].join("|");
 }
 
 const DAY_MS = 86_400_000;
@@ -93,25 +101,35 @@ function settlementQuestion(t: Transaction, totals: StatementTotal[], cardRows: 
  * dropped (the rest stay, provisional); same-day same-amount duplicates are kept and flagged, never dropped silently.
  * A settlement-looking debit that matches no statement total stays excluded and raises a question for Yarin.
  */
-export function dedup(transactions: readonly Transaction[], options: DedupOptions = {}): DedupResult {
+export function dedup<T extends SourcedTransaction>(transactions: readonly T[], options: DedupOptions = {}): DedupResult & { rows: Array<DedupedTransaction & T> } {
   const totals = options.statementTotals ?? [];
   const cardRows = transactions.filter((t) => t.source !== "hapoalim_account");
   const problems: string[] = [];
   const posted = new Set<string>();
   for (const t of transactions) if (t.kind !== "pending") posted.add(key(t));
 
+  // Exports follow the billing date (מועד חיוב), so neighbouring files share statements: the same line in a second
+  // file is one transaction (decision 2026-12-03). Repeats inside one file are real and stay, flagged below.
+  const firstFileOf = new Map<string, string>();
+  for (const t of transactions) if (t.file !== undefined && !firstFileOf.has(lineKey(t))) firstFileOf.set(lineKey(t), t.file);
+
   const groups = new Map<string, number>();
-  const rows: DedupedTransaction[] = [];
+  const rows: Array<DedupedTransaction & T> = [];
   let pendingDropped = 0;
   let settlements = 0;
   let questions = 0;
+  let overlaps = 0;
 
   for (const t of transactions) {
     for (const p of validate(t)) problems.push(`${t.source} row ${t.row}: ${p}`);
     const k = key(t);
     let excludedReason: ExclusionReason | null = null;
     let question: Question | null = null;
-    if (t.kind === "card_settlement") {
+    const first = t.file === undefined ? undefined : firstFileOf.get(lineKey(t));
+    if (first !== undefined && first !== t.file) {
+      excludedReason = "file_overlap";
+      overlaps++;
+    } else if (t.kind === "card_settlement") {
       excludedReason = "card_settlement";
       settlements++;
       question = settlementQuestion(t, totals, cardRows);
@@ -131,7 +149,7 @@ export function dedup(transactions: readonly Transaction[], options: DedupOption
     for (const r of rows) if (!r.excluded && r.kind !== "pending" && key(r) === k) r.duplicateGroup = k;
   }
 
-  return { rows, problems, stats: { total: transactions.length, pendingDropped, settlements, duplicateGroups, questions } };
+  return { rows, problems, stats: { total: transactions.length, pendingDropped, settlements, duplicateGroups, questions, overlaps } };
 }
 
 /** Rows that count as money movement for the month: not excluded. Zero-amount rows stay in the DB but never reach the sheet. */
