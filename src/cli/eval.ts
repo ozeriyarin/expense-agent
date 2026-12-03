@@ -14,6 +14,8 @@ import { examplesFrom, readEvalSet, splitByMerchant, writeMonth } from "../eval/
 import { LADDERS } from "../core/ladders.js";
 import { estimateEval, formatMisses, formatReport, onlyProviders, ruleConflicts, runEval, testPairs } from "../eval/run.js";
 import { parseRules } from "../categorize/rules.js";
+import { openDb } from "../db/client.js";
+import { loadRules } from "../db/rules.js";
 import { HEBREW_MONTHS, matchTruth, sheetLines, sheetNameOf, snapshotOf } from "../eval/truth.js";
 import { parseExport, type Transaction } from "../parsers/index.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
@@ -90,7 +92,10 @@ console.log(`labels in taxonomy: ${Object.values(taxonomy).reduce((s, l) => s + 
 for (const r of estimate.perRung) console.log(`  ${r.step.padEnd(10)} ${r.model.padEnd(18)} about ${r.usd.toFixed(4)} USD`);
 console.log(`estimated full matrix: ${estimate.totalUsd.toFixed(4)} USD (1.5x margin)`);
 
-const rules = parseRules(readFileSync(join(dataDir, "seed", "merchant-map.csv"), "utf8"));
+// Rules live in the DB once seeded (decision 2026-12-03); before the seed, the private CSV is the source.
+const stored = await loadRules(await openDb());
+const rules = stored.length > 0 ? stored : parseRules(readFileSync(join(dataDir, "seed", "merchant-map.csv"), "utf8"));
+console.log(`rules from ${stored.length > 0 ? "the DB" : "the merchant-map CSV (not seeded yet)"}`);
 const rc = ruleConflicts(all, rules);
 mkdirSync(reportsDir, { recursive: true });
 const rcFile = join(reportsDir, "eval-rule-conflicts.md");

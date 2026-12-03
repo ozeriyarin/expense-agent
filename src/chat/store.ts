@@ -1,0 +1,129 @@
+import type { Db } from "../db/client.js";
+
+export type PendingKind = "add_row" | "correction";
+
+export interface Pending<P = Record<string, unknown>> {
+  id: number;
+  chatId: number;
+  user: string;
+  kind: PendingKind;
+  payload: P;
+  done: boolean;
+}
+
+export async function createPending(db: Db, chatId: number, user: string, kind: PendingKind, payload: unknown): Promise<number> {
+  const r = await db.execute({ sql: "INSERT INTO chat_pending (chat_id, user_name, kind, payload) VALUES (?, ?, ?, ?)", args: [String(chatId), user, kind, JSON.stringify(payload)] });
+  return Number(r.lastInsertRowid);
+}
+
+export async function getPending<P>(db: Db, id: number): Promise<Pending<P> | null> {
+  const r = await db.execute({ sql: "SELECT id, chat_id, user_name, kind, payload, done_at FROM chat_pending WHERE id = ?", args: [id] });
+  const row = r.rows[0];
+  if (!row) return null;
+  return {
+    id: Number(row["id"]),
+    chatId: Number(row["chat_id"]),
+    user: String(row["user_name"]),
+    kind: String(row["kind"]) as PendingKind,
+    payload: JSON.parse(String(row["payload"])) as P,
+    done: row["done_at"] !== null,
+  };
+}
+
+export async function updatePending(db: Db, id: number, payload: unknown): Promise<void> {
+  await db.execute({ sql: "UPDATE chat_pending SET payload = ? WHERE id = ? AND done_at IS NULL", args: [JSON.stringify(payload), id] });
+}
+
+export async function finishPending(db: Db, id: number): Promise<void> {
+  await db.execute({ sql: "UPDATE chat_pending SET done_at = datetime('now') WHERE id = ?", args: [id] });
+}
+
+export interface ChatRow {
+  date: string;
+  amount: number;
+  direction: "out" | "in";
+  description: string;
+  method: "cash" | "bit" | "paybox" | "other";
+  category: string;
+  subcategory: string;
+}
+
+/** A confirmed chat row. Money in is negative, as in every other source. */
+export async function insertChatRow(db: Db, pendingId: number, row: ChatRow, user: string): Promise<number> {
+  const kind = row.method === "bit" || row.method === "paybox" ? "bit" : row.direction === "in" ? "unknown" : "purchase";
+  const r = await db.execute({
+    sql: `INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind, notes, category, subcategory, confidence, categorized_by)
+          VALUES (?, 'chat', ?, ?, ?, ?, 'ILS', ?, ?, ?, ?, 1, ?)`,
+    args: [`chat:${pendingId}`, row.method, row.date, row.description, row.direction === "in" ? -row.amount : row.amount, kind, `chat by ${user}`, row.category, row.subcategory, `chat:${user}`],
+  });
+  return Number(r.lastInsertRowid);
+}
+
+export interface Candidate {
+  id: number;
+  txnHash: string;
+  date: string;
+  merchant: string;
+  amount: number;
+  category: string | null;
+  subcategory: string | null;
+}
+
+/** Rows a correction can mean: same amount (either sign) and/or merchant words, within the last `days` days. */
+export async function findCandidates(db: Db, filter: { amount: number | null; words: string | null; date: string | null }, today: string, days = 60): Promise<Candidate[]> {
+  const where = ["excluded = 0", "date >= date(?, ?)", "date <= ?"];
+  const args: Array<string | number> = [today, `-${days} days`, today];
+  if (filter.amount !== null) { where.push("abs(abs(amount) - ?) < 0.005"); args.push(Math.abs(filter.amount)); }
+  if (filter.words) { where.push("merchant LIKE ?"); args.push(`%${filter.words.trim()}%`); }
+  if (filter.date) { where.push("date = ?"); args.push(filter.date); }
+  if (filter.amount === null && !filter.words) return [];
+  const r = await db.execute({ sql: `SELECT id, txn_hash, date, merchant, amount, category, subcategory FROM transactions WHERE ${where.join(" AND ")} ORDER BY date DESC LIMIT 6`, args });
+  return r.rows.map((row) => ({
+    id: Number(row["id"]),
+    txnHash: String(row["txn_hash"]),
+    date: String(row["date"]),
+    merchant: String(row["merchant"]),
+    amount: Number(row["amount"]),
+    category: row["category"] === null ? null : String(row["category"]),
+    subcategory: row["subcategory"] === null ? null : String(row["subcategory"]),
+  }));
+}
+
+export async function setCategory(db: Db, txnId: number, category: string, subcategory: string, user: string): Promise<void> {
+  await db.execute({
+    sql: "UPDATE transactions SET category = ?, subcategory = ?, confidence = 1, categorized_by = ? WHERE id = ?",
+    args: [category, subcategory, `owner:${user}`, txnId],
+  });
+}
+
+export interface SpendingFilter {
+  from: string;
+  to: string;
+  category: string | null;
+  subcategory: string | null;
+  merchantWords: string | null;
+}
+
+export interface Spending {
+  total: number;
+  rows: number;
+  top: Array<{ label: string; total: number }>;
+}
+
+/** Numbers come from SQL only. Income is summed as positive money in; everything else as money out. */
+export async function spending(db: Db, f: SpendingFilter): Promise<Spending> {
+  const where = ["excluded = 0", "category IS NOT NULL", "category <> ''", "date >= ?", "date <= ?"];
+  const args: Array<string | number> = [f.from, f.to];
+  if (f.category) { where.push("category = ?"); args.push(f.category); }
+  if (f.subcategory) { where.push("subcategory = ?"); args.push(f.subcategory); }
+  if (f.merchantWords) { where.push("merchant LIKE ?"); args.push(`%${f.merchantWords.trim()}%`); }
+  const value = "CASE WHEN category = 'הכנסות' THEN -amount ELSE amount END";
+  const byLabel = f.subcategory || f.merchantWords ? "merchant" : f.category ? "subcategory" : "category";
+  const r = await db.execute({
+    sql: `SELECT ${byLabel} AS label, SUM(${value}) AS total, COUNT(*) AS n FROM transactions WHERE ${where.join(" AND ")} GROUP BY ${byLabel} ORDER BY total DESC`,
+    args,
+  });
+  const lines = r.rows.map((row) => ({ label: String(row["label"]), total: Math.round(Number(row["total"]) * 100) / 100, n: Number(row["n"]) }));
+  const total = Math.round(lines.reduce((s, l) => s + l.total, 0) * 100) / 100;
+  return { total, rows: lines.reduce((s, l) => s + l.n, 0), top: lines.slice(0, 5).map(({ label, total: t }) => ({ label, total: t })) };
+}

@@ -61,4 +61,28 @@ export const SCHEMA: string[] = [
     cost_usd REAL NOT NULL,
     latency_ms INTEGER NOT NULL
   )`,
+  // Merchant rules (decision 2026-12-03): seeded once from the private CSV, then written by chat corrections.
+  // Rules are never deleted; undo sets active = 0.
+  `CREATE TABLE IF NOT EXISTS rules (
+    id INTEGER PRIMARY KEY,
+    pattern TEXT NOT NULL DEFAULT '',
+    amount REAL,
+    txn_hash TEXT,
+    category TEXT NOT NULL,
+    subcategory TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    active INTEGER NOT NULL DEFAULT 1
+  )`,
+  // A chat action waiting for a button tap (confirm a row, pick a scope). The model never writes; a tap does.
+  `CREATE TABLE IF NOT EXISTS chat_pending (
+    id INTEGER PRIMARY KEY,
+    chat_id TEXT NOT NULL,
+    user_name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    done_at TEXT
+  )`,
 ];

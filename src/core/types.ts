@@ -3,7 +3,7 @@ import type { ZodType } from "zod";
 export type ProviderName = "anthropic" | "gemini" | "fake";
 
 /** Every LLM-backed step in the product. Deterministic steps (parsers, dedup, export) never appear here. */
-export type Step = "guard" | "categorize" | "escalate" | "ask" | "report";
+export type Step = "guard" | "categorize" | "escalate" | "ask" | "report" | "chat";
 
 export interface Rung {
   provider: ProviderName;

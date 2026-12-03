@@ -14,4 +14,5 @@ export const LADDERS: Record<Step, Ladder> = {
   escalate: SONNET_LADDER,
   ask: SONNET_LADDER,
   report: SONNET_LADDER,
+  chat: HAIKU_LADDER, // chat line: latency target 1.5 s, the confirm tap catches misses (decision 2026-12-03)
 };

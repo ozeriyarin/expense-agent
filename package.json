@@ -16,7 +16,9 @@
     "hooks:install": "git config core.hooksPath .githooks",
     "import": "tsx --env-file-if-exists=.env src/cli/import.ts",
     "questions": "tsx --env-file-if-exists=.env src/cli/questions.ts",
-    "eval": "tsx --env-file-if-exists=.env src/cli/eval.ts"
+    "eval": "tsx --env-file-if-exists=.env src/cli/eval.ts",
+    "bot": "tsx --env-file-if-exists=.env src/cli/bot.ts",
+    "rules": "tsx --env-file-if-exists=.env src/cli/rules.ts"
   },
   "license": "MIT",
   "devDependencies": {
