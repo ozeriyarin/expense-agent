@@ -85,4 +85,12 @@ export const SCHEMA: string[] = [
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     done_at TEXT
   )`,
+  // Short-lived chat memory per chat: the last spending question (for follow-ups) and an awaited typed amount.
+  `CREATE TABLE IF NOT EXISTS chat_state (
+    chat_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (chat_id, key)
+  )`,
 ];

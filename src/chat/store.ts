@@ -1,6 +1,60 @@
 import type { Db } from "../db/client.js";
 
-export type PendingKind = "add_row" | "correction";
+export type PendingKind = "add_row" | "correction" | "fix";
+
+/** Chat memory that expires: returns the value only if it was written within `maxMinutes`. */
+export async function getState<T>(db: Db, chatId: number, key: string, maxMinutes: number): Promise<T | null> {
+  const r = await db.execute({
+    sql: "SELECT value FROM chat_state WHERE chat_id = ? AND key = ? AND updated_at >= datetime('now', ?)",
+    args: [String(chatId), key, `-${maxMinutes} minutes`],
+  });
+  return r.rows[0] ? (JSON.parse(String(r.rows[0]["value"])) as T) : null;
+}
+
+export async function setState(db: Db, chatId: number, key: string, value: unknown): Promise<void> {
+  await db.execute({
+    sql: "INSERT INTO chat_state (chat_id, key, value, updated_at) VALUES (?, ?, ?, datetime('now')) ON CONFLICT (chat_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+    args: [String(chatId), key, JSON.stringify(value)],
+  });
+}
+
+export async function clearState(db: Db, chatId: number, key: string): Promise<void> {
+  await db.execute({ sql: "DELETE FROM chat_state WHERE chat_id = ? AND key = ?", args: [String(chatId), key] });
+}
+
+export interface ChatTxn { id: number; date: string; description: string; amount: number; category: string; subcategory: string }
+
+const chatTxn = (row: Record<string, unknown>): ChatTxn => ({
+  id: Number(row["id"]), date: String(row["date"]), description: String(row["merchant"]), amount: Number(row["amount"]),
+  category: String(row["category"] ?? ""), subcategory: String(row["subcategory"] ?? ""),
+});
+
+/** The rows this chat added lately, newest first: what a "fix" message can mean. */
+export async function recentChatRows(db: Db, user: string, limit = 5, days = 14): Promise<ChatTxn[]> {
+  const r = await db.execute({
+    sql: `SELECT id, date, merchant, amount, category, subcategory FROM transactions
+          WHERE source = 'chat' AND excluded = 0 AND categorized_by = ? AND created_at >= datetime('now', ?) ORDER BY id DESC LIMIT ?`,
+    args: [`chat:${user}`, `-${days} days`, limit],
+  });
+  return r.rows.map((row) => chatTxn(row as Record<string, unknown>));
+}
+
+/** A chat row that is still counted; bank rows are never returned, so the edit buttons can only touch chat rows. */
+export async function chatRowById(db: Db, txnId: number): Promise<ChatTxn | null> {
+  const r = await db.execute({ sql: "SELECT id, date, merchant, amount, category, subcategory FROM transactions WHERE id = ? AND source = 'chat' AND excluded = 0", args: [txnId] });
+  return r.rows[0] ? chatTxn(r.rows[0] as Record<string, unknown>) : null;
+}
+
+/** Changes a chat row's amount (keeping its sign: money in stays negative) and optionally its date. */
+export async function updateChatRow(db: Db, txnId: number, change: { amount?: number; date?: string }): Promise<void> {
+  if (change.amount !== undefined) await db.execute({ sql: "UPDATE transactions SET amount = CASE WHEN amount < 0 THEN -? ELSE ? END WHERE id = ? AND source = 'chat'", args: [change.amount, change.amount, txnId] });
+  if (change.date !== undefined) await db.execute({ sql: "UPDATE transactions SET date = ? WHERE id = ? AND source = 'chat'", args: [change.date, txnId] });
+}
+
+/** Removing a chat row excludes it (kept for the record, never counted), it is not deleted. */
+export async function excludeChatRow(db: Db, txnId: number, user: string): Promise<void> {
+  await db.execute({ sql: "UPDATE transactions SET excluded = 1, excluded_reason = ? WHERE id = ? AND source = 'chat'", args: [`removed in chat by ${user}`, txnId] });
+}
 
 export interface Pending<P = Record<string, unknown>> {
   id: number;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createChat, israelToday } from "../../src/chat/index.js";
 import { rulesGuard, type Intent } from "../../src/chat/prompt.js";
+import { sheetTotals, type Ledger } from "../../src/chat/ledger.js";
 import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
 import { createCore, type CallRequest, type CallResult, type Ladder, type Provider, type Step } from "../../src/core/index.js";
 import { openDb } from "../../src/db/client.js";
@@ -14,30 +15,32 @@ const taxonomy = taxonomyFromSheets([{ L33: { label: "מאפיה" }, N33: { valu
 const OWNER = 111;
 const STRANGER = 999;
 
-const base: Intent = { intent: "other", date: null, amount: null, direction: null, description: null, method: null, category: null, subcategory: null, merchantWords: null, from: null, to: null, confidence: 0.9 };
+const base: Intent = { intent: "other", rowId: null, date: null, amount: null, direction: null, description: null, method: null, category: null, subcategory: null, merchantWords: null, from: null, to: null, confidence: 0.9 };
 
 /** Answers the guard and the chat parse by message text. */
 class ChatBrain implements Provider {
   readonly name = "fake" as const;
   readonly calls: string[] = [];
+  readonly users: string[] = [];
   constructor(private readonly intents: Record<string, Partial<Intent>>, private readonly reject: string[] = []) {}
   async complete<T>(model: string, request: CallRequest<T>): Promise<CallResult<T>> {
     const isGuard = request.meta?.["step"] === "chat-guard";
     this.calls.push(isGuard ? "guard" : "chat");
+    if (!isGuard) this.users.push(request.user);
     const message = isGuard ? request.user : request.user.split("\nmessage: ")[1]!;
     const out = isGuard ? { ok: !this.reject.includes(message), reason: "off-topic" } : { ...base, ...(this.intents[message] ?? {}) };
     return { output: request.schema!.parse(out) as T, text: "", usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 }, provider: "fake", model, latencyMs: 1 };
   }
 }
 
-async function setup(intents: Record<string, Partial<Intent>>, reject: string[] = []) {
+async function setup(intents: Record<string, Partial<Intent>>, reject: string[] = [], ledger: Ledger = new Map()) {
   const db = await openDb(":memory:");
   const brain = new ChatBrain(intents, reject);
   const rung = { provider: "fake" as const, model: "fake-cheap", maxRetries: 0, timeoutMs: 1000, backoffMs: 1 };
   const ladders = Object.fromEntries(["guard", "categorize", "escalate", "ask", "report", "chat"].map((s) => [s, [rung]])) as Record<Step, Ladder>;
   const core = createCore({ providers: { fake: brain }, budget: { softUsd: 2, hardUsd: 3 }, ladders });
   const tg = new FakeTelegram();
-  const chat = createChat({ db, core, tg, taxonomy, cached: "ref", allowed: new Map([[OWNER, "owner"]]), today: () => "2026-11-20" });
+  const chat = createChat({ db, core, tg, taxonomy, cached: "ref", allowed: new Map([[OWNER, "owner"]]), today: () => "2026-11-20", ledger });
   let n = 0;
   const say = (text: string, from = OWNER) => chat.handle({ update_id: ++n, message: { message_id: n, chat: { id: 5 }, from: { id: from }, text } });
   const tap = (data: string, messageId = 1) => chat.handle({ update_id: ++n, callback_query: { id: `cb${n}`, from: { id: OWNER }, message: { message_id: messageId, chat: { id: 5 } }, data } } as TgUpdate);
@@ -107,6 +110,74 @@ describe("add a row", () => {
   });
 });
 
+describe("fixing a chat row", () => {
+  const coffee = { intent: "add_row", amount: 18, description: "קפה", category: FUN, subcategory: "בתי קפה", date: "2026-11-20" } as const;
+  const amountOf = async (db: Awaited<ReturnType<typeof setup>>["db"]) => (await db.execute("SELECT amount, excluded FROM transactions")).rows[0];
+
+  it("puts ✏️ and 🗑 under a saved row; ✏️ then a bare number changes the amount with no model call", async () => {
+    const { db, brain, tg, say, tap } = await setup({ "קפה 18": coffee });
+    await say("קפה 18");
+    await tap("c:1");
+    expect(tg.edits.at(-1)!.buttons!.flat().map((b) => b.data)).toEqual(["A:1", "D:1"]);
+    await tap("A:1");
+    const calls = brain.calls.length;
+    await say("22");
+    expect(brain.calls.length).toBe(calls);
+    expect(await amountOf(db)).toMatchObject({ amount: 22, excluded: 0 });
+    expect(tg.sent.at(-1)!.text).toMatch(/22 ₪[\s\S]*עודכן/);
+  });
+
+  it("🗑 excludes the row instead of deleting it, and it stops counting", async () => {
+    const { db, tg, say, tap } = await setup({ "קפה 18": coffee });
+    await say("קפה 18");
+    await tap("c:1");
+    await tap("D:1");
+    expect(await amountOf(db)).toMatchObject({ amount: 18, excluded: 1 });
+    expect(tg.edits.at(-1)!.text).toMatch(/הוסר/);
+    await tap("A:1"); // a removed row cannot be edited
+    expect(tg.edits.at(-1)!.text).toMatch(/כבר הוסרה/);
+  });
+
+  it("\"הקפה זה 22\" sees the recent rows, shows the change, and writes only on ✓", async () => {
+    const { db, brain, tg, say, tap } = await setup({ "קפה 18": coffee, "הקפה זה 22": { intent: "fix", rowId: 1, amount: 22 } });
+    await say("קפה 18");
+    await tap("c:1");
+    await say("הקפה זה 22");
+    expect(brain.users.at(-1)).toMatch(/recent rows:\n {2}id 1: 2026-11-20 קפה 18/);
+    expect(tg.sent.at(-1)!.text).toContain("18 ₪ → 22 ₪");
+    expect(await amountOf(db)).toMatchObject({ amount: 18 });
+    await tap("u:2");
+    expect(await amountOf(db)).toMatchObject({ amount: 22 });
+    expect((await db.execute("SELECT COUNT(*) AS n FROM transactions")).rows[0]!["n"]).toBe(1);
+  });
+
+  it("a fix that changes nothing offers ➕ so a new expense is never lost (live test: \"קפה נאמן 18\")", async () => {
+    const { db, tg, say, tap } = await setup({ "קפה 18": coffee, "קפה נאמן 18": { intent: "fix", rowId: 1, amount: 18 } });
+    await say("קפה 18");
+    await tap("c:1");
+    await say("קפה נאמן 18");
+    const reply = tg.sent.at(-1)!;
+    expect(reply.buttons!.flat().map((b) => b.data)).toEqual(["n:2", "A:1", "D:1"]);
+    await tap("n:2");
+    expect(tg.edits.at(-1)!.text).toContain(`קפה נאמן 18 ₪ → ${FUN} / בתי קפה`);
+    await tap("c:2");
+    const rows = await db.execute("SELECT merchant, amount FROM transactions ORDER BY id");
+    expect(rows.rows.map((r) => [r["merchant"], r["amount"]])).toEqual([["קפה", 18], ["קפה נאמן", 18]]);
+  });
+
+  it("a fix keeps money in negative", async () => {
+    const { db, say, tap } = await setup({
+      "קיבלתי 50 בביט": { intent: "add_row", amount: 50, direction: "in", description: "ביט", method: "bit", category: FUN, subcategory: "בתי קפה" },
+      "הביט היה 60": { intent: "fix", rowId: 1, amount: 60 },
+    });
+    await say("קיבלתי 50 בביט");
+    await tap("c:1");
+    await say("הביט היה 60");
+    await tap("u:2");
+    expect(await amountOf(db)).toMatchObject({ amount: -60 });
+  });
+});
+
 describe("corrections and questions", () => {
   async function withRows(intents: Record<string, Partial<Intent>>) {
     const s = await setup(intents);
@@ -150,7 +221,18 @@ describe("spending questions", () => {
     }
     await say("כמה על קפה בנובמבר");
     expect(tg.sent[0]!.text).toMatch(/50\.5/);
-    expect(tg.sent[0]!.text).toContain("(2 שורות)");
+    expect(tg.sent[0]!.text).not.toMatch(/99/); // October is outside the period
+  });
+
+  it("sends the last question with the next message, so a follow-up keeps its topic", async () => {
+    const { brain, say } = await setup({
+      "כמה על קפה בנובמבר": { intent: "spending_query", from: "2026-11-01", to: "2026-11-30", category: FUN, subcategory: "בתי קפה" },
+      "ובאוקטובר?": { intent: "spending_query", from: "2026-10-01", to: "2026-10-31", category: FUN, subcategory: "בתי קפה" },
+    });
+    await say("כמה על קפה בנובמבר");
+    expect(brain.users[0]).not.toContain("previous question");
+    await say("ובאוקטובר?");
+    expect(brain.users[1]).toContain(`previous question: {"intent":"spending_query","from":"2026-11-01","to":"2026-11-30","category":"${FUN}","subcategory":"בתי קפה","merchantWords":null}`);
   });
 });
 
@@ -164,5 +246,43 @@ describe("rules table", () => {
 
   it("uses Israel's date", () => {
     expect(israelToday(new Date("2026-11-30T22:30:00Z"))).toBe("2026-12-01");
+  });
+});
+
+describe("past months from the workbook", () => {
+  const SAVE = "השקעות וחסכונות";
+  // Synthetic sheets. F14 is the sheet's own SUM cell with a stale value: it must never be read.
+  const jan = sheetTotals({ D15: { label: "משכורת" }, F15: { value: 10000 }, F14: { value: 99999 }, D33: { label: "חסכון" }, F33: { value: 1000 },
+    P33: { label: "מסעדות" }, R33: { value: 300 }, P34: { label: "בתי קפה" }, R34: { value: 50 }, P35: { label: "רשמו הוצאה בלחיצה" }, R35: { value: 0 } })!;
+  const feb = sheetTotals({ D15: { label: "משכורת" }, F15: { value: 10000 }, P33: { label: "מסעדות" }, R33: { value: 200 } })!;
+  const ledger: Ledger = new Map([["2026-01", jan], ["2026-02", feb]]);
+  const year = { from: "2026-01-01", to: "2026-12-31" };
+
+  it("reads totals from the item cells and skips empty sheets", () => {
+    expect(jan).toEqual({ "הכנסות": { "משכורת": 10000 }, [SAVE]: { "חסכון": 1000 }, [FUN]: { "מסעדות": 300, "בתי קפה": 50 } });
+    expect(sheetTotals({ D15: { label: "רשמו הכנסה בלחיצה" } })).toBeNull();
+  });
+
+  it("sums a label over the year: sheet for past months, DB for the current one, and names the missing months", async () => {
+    const { db, tg, say } = await setup({ "מסעדות 2026": { intent: "spending_query", ...year, category: FUN, subcategory: "מסעדות" } }, [], ledger);
+    await db.execute({ sql: "INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind, category, subcategory) VALUES ('n1', 'cal', '0000', '2026-11-05', 'מסעדה בדיונית', 100, 'ILS', 'purchase', ?, 'מסעדות')", args: [FUN] });
+    await db.execute({ sql: "INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind, category, subcategory) VALUES ('j1', 'cal', '0000', '2026-01-05', 'מסעדה בדיונית', 777, 'ILS', 'purchase', ?, 'מסעדות')", args: [FUN] });
+    await say("מסעדות 2026");
+    const text = tg.sent[0]!.text;
+    expect(text).toContain(`${FUN} / מסעדות: 600 ₪`); // 300 + 200 from the sheet + 100 from the DB; the DB's January row is ignored
+    expect(text).toContain("אין עדיין נתונים ל: מרץ–אוקטובר 2026");
+    expect(text).not.toContain("דצמבר"); // future months are not missing, they have not happened
+  });
+
+  it("balance matches the sheet: income minus savings minus expenses", async () => {
+    const { tg, say } = await setup({ "מאזן ינואר": { intent: "balance_query", from: "2026-01-01", to: "2026-01-31" } }, [], ledger);
+    await say("מאזן ינואר");
+    expect(tg.sent[0]!.text).toMatch(/מאזן: 8,650 ₪\nהכנסות 10,000 ₪ · חסכונות 1,000 ₪ · הוצאות 350 ₪/);
+  });
+
+  it("savings are the savings block only, with a line per month", async () => {
+    const { tg, say } = await setup({ "כמה חסכנו": { intent: "savings_query", from: "2026-01-01", to: "2026-02-28" } }, [], ledger);
+    await say("כמה חסכנו");
+    expect(tg.sent[0]!.text).toMatch(/חסכנו: 1,000 ₪\n• ינואר 2026: 1,000 ₪/);
   });
 });

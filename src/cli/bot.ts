@@ -9,7 +9,7 @@ import { openDb } from "../db/client.js";
 import { examplesFrom, readEvalSet } from "../eval/dataset.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
 import { BotApi } from "../telegram/api.js";
-import { loadAliases, loadTaxonomy, need } from "./context.js";
+import { loadAliases, loadLedger, loadTaxonomy, need } from "./context.js";
 
 const allowed = new Map(
   (process.env["TELEGRAM_ALLOWED_USERS"] ?? "")
@@ -19,7 +19,10 @@ const allowed = new Map(
     .map(([id, name]) => [Number(id), name!] as const),
 );
 const dataDir = need("EXPENSE_DATA_DIR");
-const taxonomy = loadTaxonomy(loadAliases(dataDir));
+const aliases = loadAliases(dataDir);
+const taxonomy = loadTaxonomy(aliases);
+const { ledger, skipped } = loadLedger(aliases);
+if (skipped.length) console.log(`no year in the file name, not used for past months: ${skipped.join(", ")}`);
 const examples = examplesFrom(readEvalSet(join(dataDir, "eval")));
 const providers: Partial<Record<ProviderName, Provider>> = { anthropic: new AnthropicProvider() };
 if (process.env["GEMINI_API_KEY"]) providers.gemini = new GeminiProvider();
@@ -30,10 +33,10 @@ const core = createCore({
 const tg = new BotApi(need("TELEGRAM_BOT_TOKEN"));
 const db = await openDb();
 const log = (event: string, data: Record<string, unknown>) => console.log(new Date().toISOString(), event, JSON.stringify(data));
-const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), log });
+const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger, log });
 
 if (allowed.size === 0) console.log("TELEGRAM_ALLOWED_USERS is empty: every message is ignored. Send the bot a message and copy your id from the 'chat.ignored' line.");
-console.log(`bot running for ${[...allowed.values()].join(", ") || "nobody"}; ${Object.values(taxonomy).reduce((s, l) => s + l.length, 0)} labels, ${examples.length} examples. Ctrl+C to stop.`);
+console.log(`bot running for ${[...allowed.values()].join(", ") || "nobody"}; ${Object.values(taxonomy).reduce((s, l) => s + l.length, 0)} labels, ${examples.length} examples, ${ledger.size} workbook months. Ctrl+C to stop.`);
 
 const stop = new AbortController();
 process.on("SIGINT", () => stop.abort());

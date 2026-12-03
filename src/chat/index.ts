@@ -7,11 +7,19 @@ import type { Db } from "../db/client.js";
 import { answerQuestion, listOpenQuestions } from "../db/questions.js";
 import { addRule } from "../db/rules.js";
 import type { Buttons, TelegramApi, TgCallbackQuery, TgMessage, TgUpdate } from "../telegram/api.js";
-import { chatRequest, guardRequest, rulesGuard, type Intent } from "./prompt.js";
+import { HEBREW_MONTHS } from "../eval/truth.js";
+import { balanceOf, INCOME, monthsBetween, periodTotals, SAVINGS, sum, type Ledger, type PeriodTotals, type Totals } from "./ledger.js";
+import { chatRequest, guardRequest, rulesGuard, type ChatContext, type Intent } from "./prompt.js";
 import {
-  createPending, findCandidates, finishPending, getPending, insertChatRow, setCategory, spending, updatePending,
-  type Candidate, type ChatRow,
+  chatRowById, clearState, createPending, excludeChatRow, findCandidates, finishPending, getPending, getState, insertChatRow,
+  recentChatRows, setCategory, setState, spending, updateChatRow, updatePending,
+  type Candidate, type ChatRow, type ChatTxn,
 } from "./store.js";
+
+/** How long chat memory lasts: a follow-up question, and a typed amount after the ✏️ button. */
+const FOLLOW_UP_MINUTES = 30;
+const AWAIT_AMOUNT_MINUTES = 10;
+const NUMBER = /^\d+(?:\.\d{1,2})?$/;
 
 export interface ChatDeps {
   db: Db;
@@ -24,14 +32,18 @@ export interface ChatDeps {
   allowed: ReadonlyMap<number, string>;
   /** Today in Israel, YYYY-MM-DD. */
   today: () => string;
+  /** Past months as the owner's workbook has them (chat/ledger). Missing: past months come from the DB only. */
+  ledger?: Ledger;
   log?: (event: string, data: Record<string, unknown>) => void;
 }
 
 export const HELP = [
   "אפשר לכתוב לי:",
   "• הוצאה או הכנסה במזומן, ביט או פייבוקס: \"קפה 18\", \"דלק 320 אתמול\", \"קיבלתי 200 בביט\"",
-  "• תיקון: \"ה-75 מאתמול זה מאפיה\"",
-  "• שאלה: \"כמה הוצאנו על מסעדות בנובמבר?\"",
+  "• תיקון סכום של שורה שהוספת: \"הקפה זה 22\", או הכפתור ✏️ מתחת לשורה",
+  "• העברה לשורה אחרת בגיליון: \"ה-75 מאתמול זה מאפיה\"",
+  "• שאלה: \"כמה הוצאנו על מסעדות בנובמבר?\", \"כמה על מסעדות לאורך 2026?\"",
+  "• \"מה המאזן שלנו?\" (הכנסות פחות חסכונות והוצאות, כמו בגיליון), \"כמה חסכנו השנה?\"",
   "• \"שאלות\" כדי לראות את השאלות הפתוחות שלי",
 ].join("\n");
 
@@ -49,6 +61,9 @@ export function createChat(deps: ChatDeps) {
   const rowText = (r: ChatRow) =>
     `${r.description} ${money(r.amount)}${r.direction === "in" ? " (הכנסה)" : ""} → ${r.category} / ${r.subcategory}, ${r.date}`;
   const confirmButtons = (id: number): Buttons => [[{ text: "✓ שמור", data: `c:${id}` }, { text: "שנה", data: `e:${id}` }, { text: "✗ בטל", data: `x:${id}` }]];
+  /** Under a saved chat row: keyed by the transaction id, no model call. */
+  const savedButtons = (txnId: number): Buttons => [[{ text: "✏️ סכום", data: `A:${txnId}` }, { text: "🗑 הסר", data: `D:${txnId}` }]];
+  const txnText = (t: ChatTxn) => `${t.description} ${money(Math.abs(t.amount))}${t.amount < 0 ? " (הכנסה)" : ""} → ${t.category} / ${t.subcategory}, ${t.date}`;
   const categoryButtons = (id: number): Buttons => {
     const rows: Buttons = [];
     CATEGORIES.forEach((c, i) => { if (i % 2 === 0) rows.push([]); rows.at(-1)!.push({ text: c, data: `k:${id}:${i}` }); });
@@ -118,14 +133,104 @@ export function createChat(deps: ChatDeps) {
     else await deps.tg.sendMessage(chatId, text, buttons);
   }
 
+  interface FixPayload { txnId: number; amount: number | null; date: string | null }
+
+  /** "הקפה זה 22": change a recent chat row. Shows the change and writes only on the ✓ tap. */
+  async function onFix(chatId: number, user: string, it: Intent, recent: ChatTxn[], text: string): Promise<void> {
+    const row = recent.find((r) => r.id === it.rowId) ?? (recent.length === 1 ? recent[0] : undefined);
+    const today = deps.today();
+    // Safety net: a "fix" that changes nothing may be a new expense the model mistook for a fix. Offer it as one.
+    const newRowButton = async (): Promise<Buttons> => {
+      const amount = it.amount ?? (row ? Math.abs(row.amount) : null);
+      if (amount === null || !(amount > 0)) return [];
+      const fresh: ChatRow = {
+        date: it.date && ISO.test(it.date) && it.date <= today ? it.date : today, amount, direction: row && row.amount < 0 ? "in" : "out",
+        description: it.description?.trim() || text.replace(/[\d.,₪]+/g, " ").replace(/\s+/g, " ").trim() || row?.description || "הוצאה",
+        method: "cash", category: row?.category ?? it.category ?? "", subcategory: row?.subcategory ?? (it.subcategory ?? "").trim(),
+      };
+      return [[{ text: "➕ זו הוצאה חדשה", data: `n:${await createPending(deps.db, chatId, user, "add_row", fresh)}` }]];
+    };
+    if (!row) { await deps.tg.sendMessage(chatId, "לא מצאתי שורה שהוספת לאחרונה לתקן. אפשר גם ללחוץ ✏️ מתחת לשורה.", await newRowButton()); return; }
+    const amount = it.amount !== null && it.amount > 0 && it.amount !== Math.abs(row.amount) ? it.amount : null;
+    const date = it.date && ISO.test(it.date) && it.date <= today && it.date !== row.date ? it.date : null;
+    if (amount === null && date === null) {
+      await deps.tg.sendMessage(chatId, `${txnText(row)}\nמה לשנות? למשל "${row.description} זה 22". אם זו הוצאה חדשה, לחץ ➕.`, [...(await newRowButton()), ...savedButtons(row.id)]);
+      return;
+    }
+    const payload: FixPayload = { txnId: row.id, amount, date };
+    const id = await createPending(deps.db, chatId, user, "fix", payload);
+    const change = [amount !== null && `${money(Math.abs(row.amount))} → ${money(amount)}`, date && `${row.date} → ${date}`].filter(Boolean).join(", ");
+    await deps.tg.sendMessage(chatId, `${row.description}: ${change}\nלעדכן?`, [[{ text: "✓ עדכן", data: `u:${id}` }, { text: "✗ בטל", data: `x:${id}` }]]);
+  }
+
+  /** "ינואר–אפריל 2026, אוקטובר 2026": consecutive months collapse into ranges. */
+  const monthList = (months: string[]): string => {
+    const name = (m: string) => `${HEBREW_MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
+    const runs: string[][] = [];
+    for (const m of months) {
+      const last = runs.at(-1)?.at(-1);
+      const next = last && monthsBetween(`${last}-01`, `${m}-01`).length === 2;
+      if (next) runs.at(-1)!.push(m); else runs.push([m]);
+    }
+    return runs.map((r) => (r.length === 1 ? name(r[0]!) : `${HEBREW_MONTHS[Number(r[0]!.slice(5, 7)) - 1]}–${name(r.at(-1)!)}`)).join(", ");
+  };
+  const coverage = (p: PeriodTotals): string => {
+    const missing = p.months.filter((m) => m.source === "missing").map((m) => m.month);
+    return missing.length ? `\n(אין עדיין נתונים ל: ${monthList(missing)})` : "";
+  };
+  const lines = (entries: Array<[string, number]>, limit = 6) =>
+    entries.filter(([, v]) => v !== 0).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([l, v]) => `• ${l}: ${money(v)}`).join("\n");
+  const perMonthLines = (p: PeriodTotals, pick: (t: Totals) => number) =>
+    p.perMonth.size > 1 ? lines([...p.perMonth].map(([m, t]) => [monthList([m]), pick(t)] as [string, number]), 12) : "";
+
   async function onQuery(chatId: number, it: Intent): Promise<void> {
     if (!it.from || !it.to || !ISO.test(it.from) || !ISO.test(it.to)) { await deps.tg.sendMessage(chatId, "על איזו תקופה? למשל \"בנובמבר\"."); return; }
     const sub = it.subcategory?.trim() || null;
-    const s = await spending(deps.db, { from: it.from, to: it.to, category: it.category, subcategory: sub, merchantWords: it.merchantWords });
-    const what = [it.category, sub, it.merchantWords].filter(Boolean).join(" / ") || "הכל";
-    if (s.rows === 0) { await deps.tg.sendMessage(chatId, `${it.from} עד ${it.to} · ${what}: אין עדיין שורות מסווגות לתקופה הזאת.`); return; }
-    const lines = s.top.map((t) => `• ${t.label}: ${money(t.total)}`).join("\n");
-    await deps.tg.sendMessage(chatId, `${it.from} עד ${it.to} · ${what}: ${money(s.total)} (${s.rows} שורות)\n${lines}`);
+    await setState(deps.db, chatId, "last_query", { intent: it.intent, from: it.from, to: it.to, category: it.category, subcategory: sub, merchantWords: it.merchantWords });
+    const head = `${it.from} עד ${it.to}`;
+
+    // Merchant words need single rows, which only the DB has (the workbook holds totals per label).
+    if (it.merchantWords && it.intent === "spending_query") {
+      const s = await spending(deps.db, { from: it.from, to: it.to, category: it.category, subcategory: sub, merchantWords: it.merchantWords });
+      const what = [it.category, sub, it.merchantWords].filter(Boolean).join(" / ");
+      if (s.rows === 0) { await deps.tg.sendMessage(chatId, `${head} · ${what}: לא מצאתי שורות מסווגות. פירוט לפי בית עסק יש רק לחודשים שיובאו ממסמכי הבנק והאשראי.`); return; }
+      await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(s.total)} (${s.rows} שורות)\n${s.top.map((t) => `• ${t.label}: ${money(t.total)}`).join("\n")}`);
+      return;
+    }
+
+    const p = await periodTotals(deps.db, deps.ledger ?? new Map(), it.from, it.to, deps.today());
+    if (p.perMonth.size === 0) { await deps.tg.sendMessage(chatId, `${head}: אין עדיין נתונים לתקופה הזאת.`); return; }
+
+    if (it.intent === "balance_query") {
+      const b = balanceOf(p.totals);
+      const months = perMonthLines(p, (t) => balanceOf(t).balance);
+      await deps.tg.sendMessage(chatId, `${head} · מאזן: ${money(b.balance)}\nהכנסות ${money(b.income)} · חסכונות ${money(b.savings)} · הוצאות ${money(b.expenses)}${months ? `\n${months}` : ""}${coverage(p)}`);
+      return;
+    }
+    if (it.intent === "savings_query") {
+      const total = sum(p.totals[SAVINGS]);
+      const detail = perMonthLines(p, (t) => sum(t[SAVINGS])) || lines(Object.entries(p.totals[SAVINGS] ?? {}));
+      await deps.tg.sendMessage(chatId, `${head} · חסכנו: ${money(total)}${detail ? `\n${detail}` : ""}${coverage(p)}`);
+      return;
+    }
+
+    // Spending: one label, one block, or all expenses (income and savings are not spending).
+    const category = it.category ?? (sub ? Object.keys(p.totals).find((c) => sub in (p.totals[c] ?? {})) ?? null : null);
+    let total: number;
+    let detail: string;
+    if (category && sub) {
+      total = p.totals[category]?.[sub] ?? 0;
+      detail = perMonthLines(p, (t) => t[category]?.[sub] ?? 0);
+    } else if (category) {
+      total = sum(p.totals[category]);
+      detail = lines(Object.entries(p.totals[category] ?? {}));
+    } else {
+      const b = balanceOf(p.totals);
+      total = b.expenses;
+      detail = lines(Object.entries(p.totals).filter(([c]) => c !== INCOME && c !== SAVINGS).map(([c, l]) => [c, sum(l)] as [string, number]));
+    }
+    const what = [category, sub].filter(Boolean).join(" / ") || "כל ההוצאות";
+    await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(total)}${detail ? `\n${detail}` : ""}${coverage(p)}`);
   }
 
   async function onMessage(m: TgMessage): Promise<void> {
@@ -138,27 +243,56 @@ export function createChat(deps: ChatDeps) {
     const blocked = rulesGuard(text);
     if (blocked) { log("chat.rules_guard", { reason: blocked }); await deps.tg.sendMessage(chatId, "אני לא יכול לקבל את ההודעה הזאת (אל תשלחו מספרי כרטיס או חשבון)."); return; }
 
+    // After the ✏️ button, a bare number is the new amount: no model call. Anything else drops the wait.
+    const awaiting = await getState<{ txnId: number }>(deps.db, chatId, "await_amount", AWAIT_AMOUNT_MINUTES);
+    if (awaiting) {
+      await clearState(deps.db, chatId, "await_amount");
+      const row = await chatRowById(deps.db, awaiting.txnId);
+      if (row && NUMBER.test(text) && Number(text) > 0) {
+        await updateChatRow(deps.db, row.id, { amount: Number(text) });
+        log("chat.amount_edit", { txnId: row.id, user });
+        await deps.tg.sendMessage(chatId, `${txnText({ ...row, amount: row.amount < 0 ? -Number(text) : Number(text) })}\nעודכן ✓`, savedButtons(row.id));
+        return;
+      }
+    }
+
+    const started = Date.now();
+    const recent = await recentChatRows(deps.db, user);
+    const context: ChatContext = {
+      recent: recent.map((r) => ({ id: r.id, date: r.date, description: r.description, amount: r.amount, subcategory: r.subcategory })),
+      previous: await getState(deps.db, chatId, "last_query", FOLLOW_UP_MINUTES),
+    };
     let intent: Intent;
+    const ms = { guard: 0, parse: 0 };
     try {
-      const started = Date.now();
       intent = await speculate({
         guard: async (signal) => {
+          const t = Date.now();
           const g = await deps.core.call("guard", guardRequest(text), signal);
+          ms.guard = Date.now() - t;
           return g.output.ok ? { ok: true } : { ok: false, reason: g.output.reason };
         },
-        main: async (signal) => (await deps.core.call("chat", chatRequest(deps.cached, text, deps.today()), signal)).output,
+        main: async (signal) => {
+          const t = Date.now();
+          const out = (await deps.core.call("chat", chatRequest(deps.cached, text, deps.today(), context), signal)).output;
+          ms.parse = Date.now() - t;
+          return out;
+        },
       });
-      log("chat.parsed", { intent: intent.intent, ms: Date.now() - started });
+      log("chat.parsed", { intent: intent.intent, ms: Date.now() - started, guardMs: ms.guard, parseMs: ms.parse });
     } catch (error) {
       if (error instanceof GuardRejectedError) { log("chat.llm_guard", { reason: error.reason }); await deps.tg.sendMessage(chatId, "זה לא משהו שאני יכול לעזור בו. כתוב \"עזרה\"."); return; }
       log("chat.error", { message: error instanceof Error ? error.message : String(error) });
       await deps.tg.sendMessage(chatId, "משהו השתבש, נסה שוב בעוד רגע.");
       return;
     }
-    if (intent.intent === "add_row") return onAddRow(chatId, user, intent);
-    if (intent.intent === "correction") return onCorrection(chatId, user, intent);
-    if (intent.intent === "spending_query") return onQuery(chatId, intent);
-    await deps.tg.sendMessage(chatId, HELP);
+    const replyStarted = Date.now();
+    if (intent.intent === "add_row") await onAddRow(chatId, user, intent);
+    else if (intent.intent === "fix") await onFix(chatId, user, intent, recent, text);
+    else if (intent.intent === "correction") await onCorrection(chatId, user, intent);
+    else if (intent.intent === "spending_query" || intent.intent === "balance_query" || intent.intent === "savings_query") await onQuery(chatId, intent);
+    else await deps.tg.sendMessage(chatId, HELP);
+    log("chat.replied", { intent: intent.intent, replyMs: Date.now() - replyStarted, totalMs: Date.now() - started });
   }
 
   async function onCallback(q: TgCallbackQuery): Promise<void> {
@@ -167,7 +301,25 @@ export function createChat(deps: ChatDeps) {
     const chatId = q.message.chat.id;
     const msgId = q.message.message_id;
     const [op, a, b] = q.data.split(":");
+    const started = Date.now();
     await deps.tg.answerCallback(q.id);
+    try { await onTap(user, chatId, msgId, op, a, b); }
+    finally { log("chat.tap", { op, ms: Date.now() - started }); }
+  }
+
+  async function onTap(user: string, chatId: number, msgId: number, op?: string, a?: string, b?: string): Promise<void> {
+    if (op === "A" || op === "D") {
+      const row = await chatRowById(deps.db, Number(a));
+      if (!row) { await deps.tg.editMessage(chatId, msgId, "השורה הזאת כבר הוסרה."); return; }
+      if (op === "D") {
+        await excludeChatRow(deps.db, row.id, user);
+        await deps.tg.editMessage(chatId, msgId, `${txnText(row)}\nהוסר 🗑`);
+        return;
+      }
+      await setState(deps.db, chatId, "await_amount", { txnId: row.id });
+      await deps.tg.sendMessage(chatId, `${row.description}: כתוב את הסכום הנכון, למשל 22`);
+      return;
+    }
 
     if (op === "q") {
       const open = await listOpenQuestions(deps.db);
@@ -189,12 +341,18 @@ export function createChat(deps: ChatDeps) {
       const row = p.payload as unknown as ChatRow;
       if (op === "c") {
         if (!isKnownLabel(deps.taxonomy, row.category, row.subcategory)) { await deps.tg.editMessage(chatId, msgId, "בחר בלוק:", categoryButtons(id)); return; }
-        await insertChatRow(deps.db, id, row, user);
+        const txnId = await insertChatRow(deps.db, id, row, user);
         await finishPending(deps.db, id);
-        await deps.tg.editMessage(chatId, msgId, `${rowText(row)}\nנשמר ✓`);
+        await deps.tg.editMessage(chatId, msgId, `${rowText(row)}\nנשמר ✓`, savedButtons(txnId));
         return;
       }
       if (op === "e") { await deps.tg.editMessage(chatId, msgId, "בחר בלוק:", categoryButtons(id)); return; }
+      // ➕ from a no-op fix: show the new row with the usual confirm buttons (or the block menu if the label is unknown).
+      if (op === "n") {
+        if (!isKnownLabel(deps.taxonomy, row.category, row.subcategory)) { await deps.tg.editMessage(chatId, msgId, `${row.description} ${money(row.amount)}, ${row.date}\nלאיזה בלוק זה שייך?`, categoryButtons(id)); return; }
+        await deps.tg.editMessage(chatId, msgId, rowText(row), confirmButtons(id));
+        return;
+      }
       if (op === "k") {
         const category = CATEGORIES[Number(b)];
         if (!category) return;
@@ -210,6 +368,17 @@ export function createChat(deps: ChatDeps) {
         await deps.tg.editMessage(chatId, msgId, rowText(next), confirmButtons(id));
         return;
       }
+    }
+
+    if (p.kind === "fix" && op === "u") {
+      const f = p.payload as unknown as FixPayload;
+      const row = await chatRowById(deps.db, f.txnId);
+      await finishPending(deps.db, id);
+      if (!row) { await deps.tg.editMessage(chatId, msgId, "השורה הזאת כבר הוסרה."); return; }
+      await updateChatRow(deps.db, row.id, { ...(f.amount !== null && { amount: f.amount }), ...(f.date !== null && { date: f.date }) });
+      const after = { ...row, ...(f.amount !== null && { amount: row.amount < 0 ? -f.amount : f.amount }), ...(f.date !== null && { date: f.date }) };
+      await deps.tg.editMessage(chatId, msgId, `${txnText(after)}\nעודכן ✓`, savedButtons(row.id));
+      return;
     }
 
     if (p.kind === "correction") {
