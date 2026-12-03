@@ -83,6 +83,17 @@ describe("hapoalim card", () => {
     expect(r.transactions[4]).toMatchObject({ amount: 37.1, originalAmount: 10, originalCurrency: "USD" });
     expect(r.transactions[5]).toMatchObject({ amount: 120, currency: "USD" });
   });
+
+  it("reads a fee with an empty charge and a full discount as zero, not as the purchase", () => {
+    const rows = hapoalimCardRows();
+    const at = rows.findIndex((row) => row[3] === "חנות חשמל בדיונית") + 1;
+    // Layout with the charge column before the purchase column, as in the bank's upcoming-charges export.
+    rows.splice(at, 0, [null]);
+    rows.splice(at + 1, 0, ["שם כרטיס", "חיוב לתאריך", "תאריך", "שם בית עסק", "סכום חיוב בש''ח", "סכום קנייה", "אסמכתא", "סכום הנחה על העסקה", "אחוז הנחה על העסקה", "תיאור אופן ההצמדה", "מדד או שער בסיס", "המדד או השער בו בוצע החיוב השוטף בעסקה", "תאור סוג עסקת אשראי"]);
+    rows.splice(at + 2, 0, ["4321", 46000, 45990, "דמי כרטיס בדיוניים", "", 9.5, "0", 9.5, 100, "ללא הצמדה", "", "", "עסקה רגילה"]);
+    const fee = parseExport(rowsToXlsx(rows)).transactions.find((t) => t.merchant === "דמי כרטיס בדיוניים");
+    expect(fee).toMatchObject({ amount: 0, originalAmount: null });
+  });
 });
 
 describe("hapoalim account", () => {

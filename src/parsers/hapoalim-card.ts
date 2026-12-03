@@ -47,6 +47,7 @@ export function parseHapoalimCard(rows: Row[]): ParseResult {
     const cRef = findColumn(header, "אסמכתא");
     const cType = findColumn(header, "תאור סוג עסקת אשראי");
     const cNotes = findColumn(header, "הערות לעסקה");
+    const cDiscount = findColumn(header, "סכום הנחה על העסקה");
     if (cDate < 0 || cMerchant < 0 || (cCharge < 0 && cPurchase < 0)) {
       warnings.push(`section at row ${h + 1}: skipped (columns not recognized)`);
       continue;
@@ -64,7 +65,9 @@ export function parseHapoalimCard(rows: Row[]): ParseResult {
       }
       const charge = cCharge >= 0 ? num(row, cCharge) : null;
       const purchase = cPurchase >= 0 ? num(row, cPurchase) : null;
-      const amount = charge ?? purchase;
+      // An empty charge cell with a discount (e.g. a card fee waived 100%) means purchase minus discount, not the purchase.
+      const discount = cDiscount >= 0 ? num(row, cDiscount) : null;
+      const amount = charge ?? (purchase === null ? null : Math.round((purchase - (discount ?? 0)) * 100) / 100);
       if (amount === null) {
         warnings.push(`row ${i + 1}: skipped (no amount)`);
         continue;
@@ -72,7 +75,8 @@ export function parseHapoalimCard(rows: Row[]): ParseResult {
       const card = lastFourDigits(cCard >= 0 ? str(row, cCard) : null);
       if (card) account = card;
       const origCur = cOrigCurrency >= 0 ? str(row, cOrigCurrency) : null;
-      const foreign = purchase !== null && (purchase !== amount || (origCur !== null && origCur !== "ILS"));
+      const discounted = charge === null && !!discount;
+      const foreign = !discounted && purchase !== null && (purchase !== amount || (origCur !== null && origCur !== "ILS"));
       transactions.push({
         source: "hapoalim_card",
         account: card ?? account,
