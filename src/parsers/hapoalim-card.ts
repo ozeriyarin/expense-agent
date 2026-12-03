@@ -26,13 +26,21 @@ export function parseHapoalimCard(rows: Row[]): ParseResult {
 
   const transactions: Transaction[] = [];
   let account = "card";
-  // Summary block: header "שם כרטיס | חיוב קודם or חיוב קרוב | חיוב לתאריך", next row holds the statement total the bank settled.
+  // Summary blocks: header "שם כרטיס | חיוב קודם or חיוב קרוב | חיוב לתאריך [| מטבע]", next rows hold what the bank
+  // settled. There is one block for purchases in Israel and one for purchases abroad charged in shekels; the statement
+  // total is their sum (June 2026: 10,028.36 + 172.14). Blocks in another currency are not part of the shekel total.
   let statementTotal: number | null = null;
-  const summaryIdx = rows.findIndex((r) => headerKey(r[0] ?? null) === "שם כרטיס" && r.map(headerKey).some((k) => k === "חיוב קודם" || k === "חיוב קרוב"));
-  if (summaryIdx >= 0) {
-    const c = findColumn(rows[summaryIdx]!, "חיוב קודם", "חיוב קרוב");
-    statementTotal = num(rows[summaryIdx + 1] ?? [], c);
-  }
+  rows.forEach((r, idx) => {
+    if (headerKey(r[0] ?? null) !== "שם כרטיס" || !r.map(headerKey).some((k) => k === "חיוב קודם" || k === "חיוב קרוב")) return;
+    const c = findColumn(r, "חיוב קודם", "חיוב קרוב");
+    const cCur = findColumn(r, "מטבע");
+    for (let i = idx + 1; i < rows.length && !isBlank(rows[i]!); i++) {
+      const cur = cCur >= 0 ? str(rows[i]!, cCur) : null;
+      if (cur !== null && !/ש"?ח|₪|ILS/.test(cur)) continue;
+      const v = num(rows[i]!, c);
+      if (v !== null) statementTotal = Math.round(((statementTotal ?? 0) + v) * 100) / 100;
+    }
+  });
   for (const h of headerIdxs) {
     const header = rows[h]!;
     const cCard = findColumn(header, "שם כרטיס");
@@ -65,9 +73,12 @@ export function parseHapoalimCard(rows: Row[]): ParseResult {
       }
       const charge = cCharge >= 0 ? num(row, cCharge) : null;
       const purchase = cPurchase >= 0 ? num(row, cPurchase) : null;
-      // An empty charge cell with a discount (e.g. a card fee waived 100%) means purchase minus discount, not the purchase.
+      // A discount is taken off what the card charges: an empty charge cell (a card fee waived 100%) means purchase minus
+      // discount, and a filled one still shows the amount before the discount (June 2026: three club discounts, 48.73,
+      // which the statement total had already taken off).
       const discount = cDiscount >= 0 ? num(row, cDiscount) : null;
-      const amount = charge ?? (purchase === null ? null : Math.round((purchase - (discount ?? 0)) * 100) / 100);
+      const gross = charge ?? purchase;
+      const amount = gross === null ? null : Math.round((gross - (discount ?? 0)) * 100) / 100;
       if (amount === null) {
         warnings.push(`row ${i + 1}: skipped (no amount)`);
         continue;
@@ -75,7 +86,7 @@ export function parseHapoalimCard(rows: Row[]): ParseResult {
       const card = lastFourDigits(cCard >= 0 ? str(row, cCard) : null);
       if (card) account = card;
       const origCur = cOrigCurrency >= 0 ? str(row, cOrigCurrency) : null;
-      const discounted = charge === null && !!discount;
+      const discounted = !!discount;
       const foreign = !discounted && purchase !== null && (purchase !== amount || (origCur !== null && origCur !== "ILS"));
       transactions.push({
         source: "hapoalim_card",

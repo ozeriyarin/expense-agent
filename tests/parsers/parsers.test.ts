@@ -94,7 +94,21 @@ describe("hapoalim card", () => {
     const fee = parseExport(rowsToXlsx(rows)).transactions.find((t) => t.merchant === "דמי כרטיס בדיוניים");
     expect(fee).toMatchObject({ amount: 0, originalAmount: null });
   });
+
+  it("takes a discount off a filled charge, and adds the abroad block in shekels to the statement total", () => {
+    const rows = hapoalimCardRows();
+    const bakery = rows.find((row) => row[3] === "מאפייה בדיונית")!;
+    bakery[7] = 1.5; // club discount; the charge cell still shows 15
+    bakery[8] = 10;
+    const domestic = rows.findIndex((row) => row[0] === "4321" && row[1] === 1234.5);
+    rows.splice(domestic + 1, 0, [null], ["רכישות בחו''ל"], [acctOf(rows)], ["שם כרטיס", "חיוב קודם", "חיוב לתאריך", "מטבע"], ["4321", 37.1, 46000, 'ש"ח'], ["4321", 120, 46000, "דולר"]);
+    const r = parseExport(rowsToXlsx(rows));
+    expect(r.transactions.find((t) => t.merchant === "מאפייה בדיונית")).toMatchObject({ amount: 13.5, originalAmount: null });
+    expect(r.statementTotal).toBe(1271.6); // 1,234.50 in Israel + 37.10 abroad in shekels; the dollar block is not shekels
+  });
 });
+
+const acctOf = (rows: ReturnType<typeof hapoalimCardRows>) => rows.find((row) => typeof row[0] === "string" && row[0].startsWith("מספר חשבון"))?.[0] ?? null;
 
 describe("hapoalim account", () => {
   const r = parseExport(rowsToXlsx(hapoalimAccountRows()));
