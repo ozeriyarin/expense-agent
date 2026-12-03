@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { categorize, matchRule, parseRules, serializeRules, taxonomyFromSheets, type CatRow, type Rule } from "../../src/categorize/index.js";
 import { SYSTEM, cachedBlock, outputSchema } from "../../src/categorize/prompt.js";
-import { createCore, CoreError, type CallRequest, type CallResult, type Ladder, type Provider, type Step } from "../../src/core/index.js";
+import { createCore, type Ladder, type Step } from "../../src/core/index.js";
+import { BrainProvider, type Answer, type Brain } from "../fixtures/brain-provider.js";
 import { openDb } from "../../src/db/client.js";
 import { loadUncategorized, saveCategorized, saveCategoryQuestions } from "../../src/db/categorize.js";
 import { answerQuestion, listOpenQuestions } from "../../src/db/questions.js";
@@ -16,24 +17,6 @@ const taxonomy = taxonomyFromSheets([
   },
   { L34: { label: "פארם" }, N34: { value: 30 }, D15: { label: "משכורת" }, F15: { value: 9000 } },
 ]);
-
-type Answer = { category: string; subcategory: string; isNewLabel?: boolean; confidence: number };
-type Brain = (merchant: string) => Answer | "skip";
-
-/** Content-aware fake: answers each row of the user block by merchant; cheap and strong models get their own brain. */
-class BrainProvider implements Provider {
-  readonly name = "fake" as const;
-  readonly calls: Array<{ model: string; request: CallRequest<unknown> }> = [];
-  failModel: string | null = null;
-  constructor(private readonly brains: Record<string, Brain>) {}
-  async complete<T>(model: string, request: CallRequest<T>): Promise<CallResult<T>> {
-    this.calls.push({ model, request: request as CallRequest<unknown> });
-    if (this.failModel === model) throw new CoreError("fake fatal", "fatal");
-    const rows = request.user.split("\n").map((l) => JSON.parse(l) as { id: string; merchant: string });
-    const out = { rows: rows.flatMap((r) => { const a = this.brains[model]!(r.merchant); return a === "skip" ? [] : [{ id: r.id, isNewLabel: false, ...a }]; }) };
-    return { output: request.schema!.parse(out) as T, text: "", usage: { inputTokens: 50, outputTokens: 20, cacheReadTokens: 900, cacheWriteTokens: 0 }, provider: "fake", model, latencyMs: 1 };
-  }
-}
 
 function setup(brains: Record<string, Brain>) {
   const provider = new BrainProvider(brains);
@@ -57,6 +40,16 @@ describe("taxonomy", () => {
   });
 });
 
+describe("label aliases", () => {
+  it("reads a renamed label under the owner's current name", async () => {
+    const { parseAliases } = await import("../../src/categorize/taxonomy.js");
+    const aliases = parseAliases([["category", "from", "to"], ["סופר, מזון ופארם", "פארם ישן", "פארם"]]);
+    const t = taxonomyFromSheets([{ L33: { label: "פארם ישן" }, N33: { value: 1 }, L34: { label: "פארם" }, N34: { value: 2 } }], aliases);
+    expect(t["סופר, מזון ופארם"]).toEqual(["פארם"]);
+    expect(() => parseAliases([["a", "b"]])).toThrow(/header/);
+  });
+});
+
 describe("merchant map", () => {
   const rules: Rule[] = [
     { pattern: "סופר בדיוני", amount: null, txnHash: null, category: "סופר, מזון ופארם", subcategory: "קניות בסופר", note: "" },
@@ -71,6 +64,14 @@ describe("merchant map", () => {
     expect(matchRule(rules, { merchant: "שובר בדיוני בעמ", amount: 77, txnHash: "x" })?.subcategory).toBe("קניות בסופר");
     expect(matchRule(rules, { merchant: "שובר בדיוני בעמ", amount: 78, txnHash: "x" })?.subcategory).toBe("קולנוע");
     expect(matchRule(rules, { merchant: "חנות אחרת", amount: 1, txnHash: "x" })).toBeNull();
+  });
+
+  it("applies a merchant rule without an amount only in its own direction", () => {
+    const both: Rule[] = [...rules, { pattern: "מעסיק בדיוני", amount: null, txnHash: null, category: "הכנסות", subcategory: "משכורת", note: "" }];
+    expect(matchRule(both, { merchant: "סופר בדיוני", amount: -30, txnHash: "x" })).toBeNull();
+    expect(matchRule(both, { merchant: "מעסיק בדיוני", amount: -900, txnHash: "x" })?.subcategory).toBe("משכורת");
+    expect(matchRule(both, { merchant: "מעסיק בדיוני", amount: 900, txnHash: "x" })).toBeNull();
+    expect(matchRule(both, { merchant: "העברה פנימית", amount: -5, txnHash: "x" })?.note).toBe("ignored");
   });
 
   it("round-trips the CSV with quotes and reads the legacy four-column header", () => {

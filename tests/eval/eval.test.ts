@@ -1,0 +1,123 @@
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as XLSX from "xlsx";
+import { afterAll, describe, expect, it } from "vitest";
+import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
+import type { Ladder, Step } from "../../src/core/index.js";
+import { ROLLING_MONTHS, examplesFrom, readEvalSet, splitByMerchant, writeMonth } from "../../src/eval/dataset.js";
+import { estimateEval, formatReport, runEval } from "../../src/eval/run.js";
+import { formulaComponents, matchTruth, sheetLines, type TruthRow } from "../../src/eval/truth.js";
+import type { Transaction } from "../../src/parsers/types.js";
+import { BrainProvider } from "../fixtures/brain-provider.js";
+
+// Synthetic merchants, labels and amounts only.
+const txn = (merchant: string, amount: number, date = "2026-10-05", kind: Transaction["kind"] = "purchase"): Transaction => ({
+  source: "cal", account: "0000", date, billingDate: null, merchant, amount, currency: "ILS", originalAmount: null, originalCurrency: null, kind, reference: null, notes: null, provisional: false, row: 1,
+});
+const SUPER = "סופר, מזון ופארם";
+
+describe("truth from the owner's sheet", () => {
+  it("reads formula components and refuses anything but plain numbers", () => {
+    expect(formulaComponents("=10+20.5-3")).toEqual([10, 20.5, -3]);
+    expect(formulaComponents("N33+5")).toBeNull();
+    expect(formulaComponents("SUM(1,2)")).toBeNull();
+  });
+
+  it("reads labelled lines from a sheet, skipping placeholders and empty cells", () => {
+    const ws = XLSX.utils.aoa_to_sheet([[]]);
+    ws["L33"] = { t: "s", v: "קניות בסופר" };
+    ws["N33"] = { t: "n", v: 30, f: "10+20" };
+    ws["L34"] = { t: "s", v: "רשמו הוצאה בלחיצה" };
+    ws["N34"] = { t: "n", v: 5 };
+    ws["D15"] = { t: "s", v: "משכורת" };
+    ws["F15"] = { t: "n", v: 900 };
+    ws["P33"] = { t: "s", v: "קולנוע" };
+    ws["R33"] = { t: "n", v: 7, f: "A1+7" };
+    expect(sheetLines(ws)).toEqual({
+      lines: [{ category: "הכנסות", subcategory: "משכורת", components: [900] }, { category: SUPER, subcategory: "קניות בסופר", components: [10, 20] }],
+      unreadable: 1,
+    });
+  });
+
+  it("matches each component to one row, signs income, and never guesses between merchants", () => {
+    const rows = [txn("סופר א", 10), txn("סופר א", 10, "2026-10-09"), txn("מעסיק בדיוני", -900, "2026-10-01", "salary"), txn("חנות ב", 25), txn("חנות ג", 25)];
+    const r = matchTruth("2026-10", rows, [
+      { category: SUPER, subcategory: "קניות בסופר", components: [10, 10] },
+      { category: "הכנסות", subcategory: "משכורת", components: [900] },
+      { category: "פנאי ובילויים", subcategory: "קולנוע", components: [25, 99] },
+    ]);
+    expect(r.truth.map((t) => [t.merchant, t.subcategory])).toEqual([["מעסיק בדיוני", "משכורת"], ["סופר א", "קניות בסופר"], ["סופר א", "קניות בסופר"]]);
+    expect(r).toMatchObject({ components: 5, ambiguous: 1, unmatched: 1 });
+  });
+
+  it("breaks a tie with a merchant already matched to the same line", () => {
+    const rows = [txn("קולנוע בדיוני", 40), txn("קולנוע בדיוני", 25), txn("חנות ג", 25)];
+    const r = matchTruth("2026-10", rows, [{ category: "פנאי ובילויים", subcategory: "קולנוע", components: [40, 25] }]);
+    expect(r.truth.map((t) => t.amount)).toEqual([40, 25]);
+    expect(r.ambiguous).toBe(0);
+  });
+});
+
+const truth = (merchant: string, subcategory: string, amount = 50, month = "2026-10"): TruthRow => ({ month, date: `${month}-05`, merchant, amount, kind: "purchase", source: "cal", category: SUPER, subcategory });
+
+describe("eval set", () => {
+  const dir = mkdtempSync(join(tmpdir(), "expense-eval-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("keeps the latest 12 months and moves older ones to archive", () => {
+    for (let m = 1; m <= ROLLING_MONTHS + 2; m += 1) {
+      const month = `20${25 + Math.floor((m - 1) / 12)}-${String(((m - 1) % 12) + 1).padStart(2, "0")}`;
+      writeMonth(dir, month, [truth("סופר", "קניות בסופר", m, month)]);
+    }
+    expect(readEvalSet(dir)).toHaveLength(ROLLING_MONTHS);
+    expect(readdirSync(join(dir, "archive")).sort()).toEqual(["2025-01.jsonl", "2025-02.jsonl"]);
+  });
+
+  it("splits by merchant: no merchant is both an example and a test row", () => {
+    const rows = Array.from({ length: 60 }, (_, i) => truth(`חנות ${i % 30}`, "קניות בסופר", i));
+    const { train, test } = splitByMerchant(rows);
+    const trainM = new Set(train.map((r) => r.merchant));
+    expect(test.some((r) => trainM.has(r.merchant))).toBe(false);
+    expect(train.length).toBeGreaterThan(0);
+    expect(test.length).toBeGreaterThan(0);
+  });
+
+  it("gives one example per merchant, and per amount when the owner used two labels", () => {
+    const ex = examplesFrom([truth("א", "פארם", 1), truth("א", "פארם", 2), truth("ב", "פארם", 5), truth("ב", "קניות בסופר", 7)]);
+    expect(ex.map((e) => [e.merchant, e.amount, e.subcategory])).toEqual([["א", null, "פארם"], ["ב", 5, "פארם"], ["ב", 7, "קניות בסופר"]]);
+  });
+});
+
+describe("matrix run", () => {
+  const taxonomy = taxonomyFromSheets([{ L33: { label: "קניות בסופר" }, N33: { value: 1 }, L34: { label: "פארם" }, N34: { value: 1 } }]);
+  const test = [truth("סופר בדיוני", "קניות בסופר"), truth("פארם בדיוני", "פארם"), truth("פארם בדיוני", "פארם"), truth("חנות מסתורית", "פארם", 9)];
+  const rung = (model: string, provider: "fake" | "gemini" = "fake") => ({ provider, model, maxRetries: 0, timeoutMs: 1000, backoffMs: 1 });
+  const ladders = { categorize: [rung("fake-cheap"), rung("gemini-flash", "gemini")], escalate: [rung("fake-strong")] } as unknown as Record<Step, Ladder>;
+
+  it("scores every configured rung on its own and reports accuracy, acceptance, cost and cache hits", async () => {
+    const fake = new BrainProvider({
+      "fake-cheap": (m) => (m === "סופר בדיוני" ? { category: SUPER, subcategory: "קניות בסופר", confidence: 0.9 } : { category: SUPER, subcategory: "פארם", confidence: m === "חנות מסתורית" ? 0.5 : 0.9 }),
+      "fake-strong": () => ({ category: SUPER, subcategory: "קניות בסופר", confidence: 0.95 }),
+    });
+    const reports = await runEval({ test, taxonomy, examples: [], providers: { fake }, hardUsd: 1, ladders });
+    expect(reports.map((r) => r.model)).toEqual(["fake-cheap", "fake-strong"]); // gemini not configured: skipped
+    const [cheap, strong] = reports;
+    expect(cheap).toMatchObject({ pairs: 3, answered: 3, categoryAccuracy: 1, subcategoryAccuracy: 1, failedBatches: 0 });
+    expect(cheap!.acceptedShare).toBeCloseTo(2 / 3);
+    expect(cheap!.acceptedAccuracy).toBe(1);
+    expect(strong!.subcategoryAccuracy).toBeCloseTo(1 / 3);
+    expect(cheap!.cacheHitRate).toBeCloseTo(900 / 950);
+    expect(cheap!.costUsd).toBeGreaterThan(0);
+    expect(fake.calls.every((c) => c.request.effort === "low")).toBe(true);
+    expect(formatReport(reports)).toContain("| categorize | fake-cheap | 3 | 100.0% |");
+  });
+
+  it("estimates the matrix before any call", () => {
+    const e = estimateEval(test, taxonomy, [], ladders);
+    expect(e).toMatchObject({ pairs: 3, calls: 1 });
+    expect(e.perRung.map((r) => r.model)).toEqual(["fake-cheap", "gemini-flash", "fake-strong"]);
+    expect(e.totalUsd).toBeGreaterThan(0);
+    expect(e.totalUsd).toBeLessThan(0.01);
+  });
+});

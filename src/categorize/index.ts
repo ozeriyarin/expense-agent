@@ -1,7 +1,7 @@
 import { runBatches } from "../core/concurrency.js";
 import type { Core, Step } from "../core/index.js";
 import { normLabel } from "../export/month-sheet.js";
-import { SYSTEM, cachedBlock, outputSchema, userBlock, type Example, type ModelOutput, type PromptRow } from "./prompt.js";
+import { buildRequest, cachedBlock, type Example, type ModelOutput, type PromptRow } from "./prompt.js";
 import { matchRule, type Rule } from "./rules.js";
 import { isKnownLabel, type Taxonomy } from "./taxonomy.js";
 
@@ -119,11 +119,7 @@ export async function categorize(rows: readonly CatRow[], deps: CategorizeDeps):
       { batchSize: deps.batchSize ?? 20, concurrency: deps.concurrency ?? 4, ...(deps.signal && { signal: deps.signal }) },
       async (batch, _i, signal) => {
         result.modelCalls += 1;
-        const r = await deps.core.call<ModelOutput>(
-          step,
-          { system: SYSTEM, cached, user: userBlock(batch.map((g) => g.prompt)), schema: outputSchema, effort: "low", maxTokens: 120 + 60 * batch.length, meta: { rows: batch.length } },
-          signal,
-        );
+        const r = await deps.core.call<ModelOutput>(step, buildRequest(cached, batch.map((g) => g.prompt)), signal);
         const answers = new Map(r.output.rows.map((a) => [a.id, a]));
         const done: Categorized[] = [];
         const notYet: typeof unsure = [];

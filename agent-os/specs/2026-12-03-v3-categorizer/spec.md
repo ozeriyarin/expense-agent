@@ -1,6 +1,6 @@
 # Spec: categorizer + eval harness (milestone 3)
 
-Status: decisions taken; pipeline built on the fake provider (2026-12-03); eval harness next. No real values in this file.
+Status: pipeline and eval harness built on the fake provider (2026-12-03); first real run waits for the owner. No real values in this file.
 
 ## Goal
 Every row of a month gets a category (one of the 12 sheet blocks) and a sub-category (a row label of that block),
@@ -19,7 +19,8 @@ for categorizing.
 ## Pipeline (deterministic first, model last)
 1. **Kind rules (free).** Settlements and other excluded rows keep their outcome; zero rows stay DB only.
 2. **Merchant map (free).** Pattern match, and when the rule names an amount, merchant + amount. Confidence 1,
-   `categorized_by = rule`.
+   `categorized_by = rule`. A rule without an amount covers one direction: income rules money in, the rest money
+   out. Renamed labels are read through the private alias list (`seed/label-aliases.csv`).
 3. **Model, Haiku 5.5.** Only rows no rule covered. Identical (merchant, amount) pairs are sent once.
    Batches of 20 rows, run in parallel through `core/concurrency` (p-limit, 4 at a time). Effort `low` with the default adaptive
    thinking (Sonnet 5.5 rejects disabled thinking with a 400, and one prompt serves both ladders). Structured output (zod): `{ id, category (enum of 12), subcategory, isNewLabel, confidence }`.
@@ -54,7 +55,14 @@ map, the few-shot block (next run, so the cache is rebuilt once per month, not p
   unseen merchants, which is what the model is for.
 - Rolling set (decision 2026-12-03): every approved month joins the eval set; it keeps the latest 12 months.
 - Every correction becomes a merchant-map rule; a one-row correction is a rule bound to that transaction.
-- A full matrix run is estimated at about 0.2 USD; the owner sees the estimate before the first run.
+- `npm run eval -- build <month> <exportsDir>` makes the month's truth from the owner's sheet: every formula
+  component is matched to one transaction with the same sheet value. A component is taken only when its candidates
+  share one merchant, or exactly one of them is already matched to the same line; the rest are counted as ambiguous
+  and skipped, never guessed.
+- `npm run eval` (no flag) never calls a model: it prints the estimate per rung, writes a private prompt preview,
+  and lists merchant-map rules that disagree with the sheet (a rule answers with confidence 1, so a conflict is a bug).
+- `npm run eval -- run --max-usd <usd>` is the real run; refused when the estimate is above the cap.
+- Estimate for October + November: about 0.31 USD for the full matrix with a 1.5x margin (Sonnet about two thirds).
 
 ## Cost estimate (to be replaced by measurements)
 About 170 rows a month, about half covered by rules, about 5 Haiku calls and one Sonnet call: under 0.05 USD a month.

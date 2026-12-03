@@ -1,5 +1,7 @@
 import { normLabel } from "../export/month-sheet.js";
 
+const INCOME = "הכנסות";
+
 /**
  * One merchant-map line (private seed, `EXPENSE_DATA_DIR/seed/merchant-map.csv`).
  * Scope, most specific first: `txnHash` (one transaction), pattern + `amount`, pattern only.
@@ -80,13 +82,16 @@ export interface RuleTarget {
   txnHash: string;
 }
 
-/** Most specific rule wins: transaction, then merchant + amount, then the longest matching merchant pattern. */
+/** Most specific rule wins: transaction, then merchant + amount, then the longest matching merchant pattern of the same direction. */
 export function matchRule(rules: readonly Rule[], t: RuleTarget): Rule | null {
   const byTxn = rules.find((r) => r.txnHash !== null && r.txnHash === t.txnHash);
   if (byTxn) return byTxn;
   const merchant = normLabel(t.merchant);
   const hits = rules.filter((r) => r.txnHash === null && r.pattern !== "" && merchant.includes(normLabel(r.pattern)));
+  // A merchant rule without an amount covers one direction only (decision 2026-12-03): income rules take money in,
+  // every other rule takes money out. Money in from an expense merchant (a refund, a reimbursement) goes to the model.
+  const sameDirection = (r: Rule) => r.amount !== null || r.category === "" || (r.category === INCOME ? t.amount < 0 : t.amount > 0);
   const withAmount = hits.filter((r) => r.amount !== null && Math.abs(r.amount - t.amount) < 0.005);
-  const pool = withAmount.length > 0 ? withAmount : hits.filter((r) => r.amount === null);
+  const pool = withAmount.length > 0 ? withAmount : hits.filter((r) => r.amount === null && sameDirection(r));
   return pool.sort((a, b) => normLabel(b.pattern).length - normLabel(a.pattern).length)[0] ?? null;
 }

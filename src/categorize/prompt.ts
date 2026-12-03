@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CallRequest } from "../core/types.js";
 import { CATEGORIES, type Taxonomy } from "./taxonomy.js";
 
 /** A row as the model sees it: a short id, never the DB id or the transaction hash. */
@@ -67,3 +68,8 @@ export const outputSchema = z.object({
 });
 
 export type ModelOutput = z.infer<typeof outputSchema>;
+
+/** The one request shape used by the pipeline and the eval, so both measure the same prompt. */
+export function buildRequest(cached: string, rows: readonly PromptRow[]): CallRequest<ModelOutput> {
+  return { system: SYSTEM, cached, user: userBlock(rows), schema: outputSchema, effort: "low", maxTokens: 120 + 60 * rows.length, meta: { rows: rows.length } };
+}
