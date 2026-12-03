@@ -38,6 +38,7 @@ export function parseHapoalimAccount(rows: Row[]): ParseResult {
   const cValueDate = findColumn(header, "תאריך ערך");
   const cFor = findColumn(header, "לטובת");
   const cPurpose = findColumn(header, "עבור");
+  const cBalance = findColumn(header, "יתרה");
 
   const transactions: Transaction[] = [];
   for (let i = headerIdx + 1; i < rows.length; i++) {
@@ -76,6 +77,7 @@ export function parseHapoalimAccount(rows: Row[]): ParseResult {
       notes: [details, purpose].filter(Boolean).join(" | ") || null,
       provisional: false,
       row: i + 1,
+      balance: cBalance >= 0 ? num(row, cBalance) : null,
     });
   }
   return { source: "hapoalim_account", account: "account", transactions, statementTotal: null, warnings };

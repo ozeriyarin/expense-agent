@@ -39,6 +39,8 @@ export interface Transaction {
   provisional: boolean;
   /** 1-based row number in the sheet, for traceability. */
   row: number;
+  /** Bank account only: the balance printed after this movement; the completeness gate checks the chain. */
+  balance?: number | null;
 }
 
 export interface ParseResult {

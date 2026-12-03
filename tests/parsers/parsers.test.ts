@@ -147,4 +147,28 @@ describe("layouts seen in the November exports", () => {
     const { kindOfAction } = await import("../../src/parsers/index.js");
     expect(kindOfAction("משיכה מבנקט", null, false)).toBe("cash_withdrawal");
   });
+
+  it("Cal charges export: a deal amount with an empty charge (waived fee, club cashback) is a zero row, not a warning", async () => {
+    const { calChargesRows } = await import("../fixtures/synthetic-exports.js");
+    const rows = calChargesRows();
+    rows.splice(5, 0, [46330, "דמי כרטיס בדיוניים", 12.5, null, "רגילה", "שרותים", null]);
+    const r = parseExport(rowsToXlsx(rows));
+    expect(r.warnings).toEqual([]);
+    expect(r.transactions.find((t) => t.merchant === "דמי כרטיס בדיוניים")).toMatchObject({ amount: 0, originalAmount: 12.5 });
+  });
+
+  it("Cal charges export: a pending purchase without a charge stays a warning, never a silent zero", async () => {
+    const { calChargesRows } = await import("../fixtures/synthetic-exports.js");
+    const rows = calChargesRows();
+    rows.splice(5, 0, [46330, "חנות ממתינה בדיונית", 40, null, "רגילה", null, "עסקה בקליטה"]);
+    const r = parseExport(rowsToXlsx(rows));
+    expect(r.warnings).toHaveLength(1);
+    expect(r.transactions.some((t) => t.merchant === "חנות ממתינה בדיונית")).toBe(false);
+  });
+
+  it("Hapoalim account: keeps the printed balance of every movement for the completeness gate", () => {
+    const r = parseExport(rowsToXlsx(hapoalimAccountRows()));
+    expect(r.transactions[0]?.balance).toBe(10000);
+    expect(r.transactions.every((t) => typeof t.balance === "number")).toBe(true);
+  });
 });
