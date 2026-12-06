@@ -24,6 +24,9 @@ describe("monthly reminder (milestone 6)", () => {
     expect(saveUpload(root, "2026-11", "../../evil.xlsx", bytes)).toEqual({ saved: "evil.xlsx", count: 3 });
     expect(existsSync(join(root, "2026-11", "evil.xlsx"))).toBe(true);
     expect(saveUpload(root, "2026-11", "notes.pdf", bytes)).toHaveProperty("refused");
+    const long = `${"א".repeat(120)}.xlsx`; // cut to 70 characters, and a repeat still gets its own number
+    expect(saveUpload(root, "2026-11", long, bytes)).toEqual({ saved: `${"א".repeat(70)}.xlsx`, count: 4 });
+    expect(saveUpload(root, "2026-11", long, bytes)).toEqual({ saved: `${"א".repeat(70)} (2).xlsx`, count: 5 });
     expect(readFileSync(join(root, "2026-11", "card.xlsx"))).toEqual(Buffer.from(bytes));
   });
 });

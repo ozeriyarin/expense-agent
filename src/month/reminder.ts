@@ -48,8 +48,8 @@ export function reminderText(month: string): string {
   ].join("\n");
 }
 
-/** Keeps letters, digits, spaces, dots, dashes; never a path. */
-const safeName = (name: string) => basename(name).replace(/[^\p{L}\p{N} ._-]/gu, "_").slice(0, 80) || "export.xlsx";
+/** The file's name without folders or odd characters, cut short, always ending in .xlsx. */
+const stemOf = (name: string) => basename(name, extname(name)).replace(/[^\p{L}\p{N} ._-]/gu, "_").slice(0, 70) || "export";
 
 /**
  * Saves an export sent in the chat under exports/<month>/. Only .xlsx up to 5 MB; an existing name gets a number.
@@ -61,8 +61,12 @@ export function saveUpload(exportsRoot: string, month: string, fileName: string,
   const dir = join(exportsRoot, month);
   mkdirSync(dir, { recursive: true });
   const existing = new Set(readdirSync(dir));
-  let name = safeName(fileName);
-  for (let i = 2; existing.has(name); i++) name = safeName(fileName).replace(/\.xlsx$/i, ` (${i}).xlsx`);
+  const stem = stemOf(fileName);
+  let name = `${stem}.xlsx`;
+  for (let i = 2; existing.has(name); i++) {
+    if (i > 200) return { refused: "יש כבר יותר מדי קבצים בשם הזה לחודש הזה." };
+    name = `${stem} (${i}).xlsx`;
+  }
   writeFileSync(join(dir, name), bytes);
   return { saved: name, count: readdirSync(dir).filter((f) => extname(f).toLowerCase() === ".xlsx").length };
 }
