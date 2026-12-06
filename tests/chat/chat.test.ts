@@ -235,12 +235,23 @@ describe("corrections and questions", () => {
     await tap(tg.sent[0]!.buttons![1]![0]!.data); // אחר
     await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === FUN)!.data);
     await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === "➕ שורה חדשה")!.data);
-    expect(tg.edits.at(-1)!.text).toMatch(/כתוב את שם השורה החדשה/);
+    expect(tg.sent.at(-1)).toMatchObject({ text: expect.stringMatching(/שם השורה החדשה/), placeholder: "למשל השכרת רכב" });
+    expect(tg.edits.at(-1)!.buttons!.flat().map((x) => x.text)).toEqual(["↩ חזרה"]);
     const calls = brain.calls.length;
     await say("השכרת רכב");
     expect(brain.calls.length).toBe(calls);
     expect(tg.sent.at(-1)!.text).toMatch(new RegExp(`נענתה: ${FUN} / השכרת רכב ✓[\\s\\S]*שורה חדשה`));
     expect((await db.execute("SELECT subcategory, categorized_by FROM transactions WHERE id = 1")).rows[0]).toMatchObject({ subcategory: "השכרת רכב", categorized_by: "owner" });
+
+    // ↩ after ➕ goes back to the blocks and drops the wait: the next text is a normal message.
+    await db.execute("INSERT INTO questions (txn_id, type, text, options) VALUES (3, 'category', 'Unsure', '[\"other\"]')");
+    await say("שאלות");
+    await tap(tg.sent.at(-1)!.buttons![0]![0]!.data);
+    await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === FUN)!.data);
+    await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === "➕ שורה חדשה")!.data);
+    await tap(tg.edits.at(-1)!.buttons![0]![0]!.data);
+    expect(tg.edits.at(-1)!.text).toBe("לאיזה בלוק?");
+    expect((await db.execute("SELECT COUNT(*) AS n FROM chat_state WHERE key = 'await_label'")).rows[0]!["n"]).toBe(0);
 
     // The new label is offered in the menus from now on.
     await db.execute("INSERT INTO questions (txn_id, type, text, options) VALUES (2, 'category', 'Unsure', '[\"other\"]')");

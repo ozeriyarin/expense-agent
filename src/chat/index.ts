@@ -365,6 +365,8 @@ export function createChat(deps: ChatDeps) {
       await deps.tg.editMessage(chatId, msgId, `נענתה: ${optionText(answer)} ✓`, question.type === "category" ? undoButton(question.id) : undefined);
       return;
     }
+    // Leaving ➕ by any back button: the next text is a normal message again, not a row name.
+    if (op === "B" || op === "U" || op === "O") await clearState(deps.db, chatId, "await_label");
     if (op === "B" || op === "U") {
       if (op === "U") {
         const undone = await undoAnswer(deps.db, Number(a));
@@ -392,7 +394,9 @@ export function createChat(deps: ChatDeps) {
       const category = CATEGORIES[Number(b)];
       if (!category) return;
       await setState(deps.db, chatId, "await_label", { questionId: Number(a), category });
-      await deps.tg.editMessage(chatId, msgId, `${category}: כתוב את שם השורה החדשה, למשל "השכרת רכב"`);
+      // The menu message keeps a back button; the name is typed straight into a reply box (decision 2026-12-06).
+      await deps.tg.editMessage(chatId, msgId, `${category}: ➕ שורה חדשה`, [[{ text: "↩ חזרה", data: `O:${a}` }]]);
+      await deps.tg.sendPrompt(chatId, `שם השורה החדשה ב${category}:`, "למשל השכרת רכב");
       return;
     }
     if (op === "P") {

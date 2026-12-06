@@ -1,6 +1,6 @@
 /**
  * Thin adapter over the Telegram Bot API (decision 2026-12-03: plain fetch, no bot library).
- * Only the four calls the chat path needs. The token never appears in errors or logs.
+ * Only the calls the chat path needs. The token never appears in errors or logs.
  */
 
 export interface TgUser {
@@ -34,6 +34,8 @@ export type Buttons = Array<Array<{ text: string; data: string }>>;
 export interface TelegramApi {
   getUpdates(offset: number, timeoutSec: number, signal?: AbortSignal): Promise<TgUpdate[]>;
   sendMessage(chatId: number, text: string, buttons?: Buttons): Promise<TgMessage>;
+  /** A message that opens the owner's keyboard as a reply to it, with a grey hint in the box (Telegram ForceReply). */
+  sendPrompt(chatId: number, text: string, placeholder: string): Promise<TgMessage>;
   editMessage(chatId: number, messageId: number, text: string, buttons?: Buttons): Promise<void>;
   answerCallback(callbackId: string, text?: string): Promise<void>;
 }
@@ -72,6 +74,11 @@ export class BotApi implements TelegramApi {
     return this.call("sendMessage", { chat_id: chatId, text, ...markup(buttons) });
   }
 
+  sendPrompt(chatId: number, text: string, placeholder: string): Promise<TgMessage> {
+    // Telegram caps the hint at 64 characters.
+    return this.call("sendMessage", { chat_id: chatId, text, reply_markup: { force_reply: true, input_field_placeholder: placeholder.slice(0, 64) } });
+  }
+
   async editMessage(chatId: number, messageId: number, text: string, buttons?: Buttons): Promise<void> {
     await this.call("editMessageText", { chat_id: chatId, message_id: messageId, text, ...markup(buttons) });
   }
@@ -83,7 +90,7 @@ export class BotApi implements TelegramApi {
 
 /** Records everything the bot sends; tests read `sent` and `edits`. */
 export class FakeTelegram implements TelegramApi {
-  readonly sent: Array<{ chatId: number; text: string; buttons?: Buttons }> = [];
+  readonly sent: Array<{ chatId: number; text: string; buttons?: Buttons; placeholder?: string }> = [];
   readonly edits: Array<{ chatId: number; messageId: number; text: string; buttons?: Buttons }> = [];
   readonly answered: string[] = [];
   private nextId = 1;
@@ -94,6 +101,10 @@ export class FakeTelegram implements TelegramApi {
   }
   async sendMessage(chatId: number, text: string, buttons?: Buttons): Promise<TgMessage> {
     this.sent.push({ chatId, text, ...(buttons && { buttons }) });
+    return { message_id: this.nextId++, chat: { id: chatId }, text };
+  }
+  async sendPrompt(chatId: number, text: string, placeholder: string): Promise<TgMessage> {
+    this.sent.push({ chatId, text, placeholder });
     return { message_id: this.nextId++, chat: { id: chatId }, text };
   }
   async editMessage(chatId: number, messageId: number, text: string, buttons?: Buttons): Promise<void> {
