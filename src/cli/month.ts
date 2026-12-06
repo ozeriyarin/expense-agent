@@ -8,12 +8,13 @@ import { telegramNotify } from "../month/notify.js";
 import { createCore } from "../core/index.js";
 import type { Provider, ProviderName } from "../core/types.js";
 import { openDb } from "../db/client.js";
-import { examplesFrom, readEvalSet } from "../eval/dataset.js";
+import { loadAliases } from "../db/aliases.js";
+import { examplesFrom, loadEvalSet } from "../eval/dataset.js";
 import { explainCheck, runMonth } from "../month/index.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
 import { LocalStore, localFile } from "../store/index.js";
 import { BotApi } from "../telegram/api.js";
-import { loadAliases, loadTaxonomy, need } from "./context.js";
+import { loadTaxonomy, need } from "./context.js";
 
 const [command, ...args] = process.argv.slice(2);
 const db = await openDb();
@@ -52,8 +53,8 @@ const tg = token && Number.isFinite(chatId) ? new BotApi(token) : null;
 const notify = tg ? telegramNotify(db, tg, chatId) : undefined;
 
 const result = await runMonth(month, {
-  db, exports: new LocalStore(join(dataDir, "exports")), books, workbook, taxonomy: loadTaxonomy(loadAliases(dataDir)),
-  examples: examplesFrom(readEvalSet(join(dataDir, "eval"))), ...(core && { core }), ...(notify && { notify }),
+  db, exports: new LocalStore(join(dataDir, "exports")), books, workbook, taxonomy: loadTaxonomy(await loadAliases(db)),
+  examples: examplesFrom(await loadEvalSet(db)), ...(core && { core }), ...(notify && { notify }),
   log: (line) => console.log(line),
 }).catch((error: unknown) => {
   // Excel locks an open workbook on Windows; say which file to close instead of a stack trace.

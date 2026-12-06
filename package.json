@@ -19,7 +19,8 @@
     "eval": "tsx --env-file-if-exists=.env src/cli/eval.ts",
     "bot": "tsx --env-file-if-exists=.env src/cli/bot.ts",
     "rules": "tsx --env-file-if-exists=.env src/cli/rules.ts",
-    "month": "tsx --env-file-if-exists=.env src/cli/month.ts"
+    "month": "tsx --env-file-if-exists=.env src/cli/month.ts",
+    "migrate:data": "tsx --env-file-if-exists=.env src/cli/migrate-data.ts"
   },
   "license": "MIT",
   "devDependencies": {

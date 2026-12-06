@@ -114,6 +114,36 @@ export const SCHEMA: string[] = [
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (chat_id, key)
   )`,
+  // Owner-approved rows (spec v6-deploy D2): the eval set, the past-months lookup and the model's examples. One JSON
+  // row each; the latest 12 months are live, older months stay with archived = 1, never deleted.
+  `CREATE TABLE IF NOT EXISTS eval_rows (
+    id INTEGER PRIMARY KEY,
+    month TEXT NOT NULL,
+    archived INTEGER NOT NULL DEFAULT 0,
+    row TEXT NOT NULL
+  )`,
+  "CREATE INDEX IF NOT EXISTS eval_rows_month ON eval_rows (month)",
+  // Old row label -> the owner's current name, per category (seeded once from label-aliases.csv).
+  `CREATE TABLE IF NOT EXISTS label_aliases (
+    category TEXT NOT NULL,
+    from_label TEXT NOT NULL,
+    to_label TEXT NOT NULL,
+    PRIMARY KEY (category, from_label)
+  )`,
+  // Labels made with ➕ before the month closes, so a restart keeps them in the menus (D10).
+  `CREATE TABLE IF NOT EXISTS extra_labels (
+    category TEXT NOT NULL,
+    label TEXT NOT NULL,
+    month TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (category, label, month)
+  )`,
+  // Telegram update ids already handled; a re-sent update is dropped (D3).
+  `CREATE TABLE IF NOT EXISTS tg_updates (
+    update_id INTEGER PRIMARY KEY,
+    received_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
 ];
 
 /** Columns added to existing tables; openDb adds each once per database. */

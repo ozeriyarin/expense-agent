@@ -1,11 +1,13 @@
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as XLSX from "xlsx";
 import { afterAll, describe, expect, it } from "vitest";
 import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
 import type { Ladder, Step } from "../../src/core/index.js";
-import { ROLLING_MONTHS, examplesFrom, readEvalSet, splitByMerchant, writeMonth } from "../../src/eval/dataset.js";
+import { openDb } from "../../src/db/client.js";
+import { loadAliases, saveAliases } from "../../src/db/aliases.js";
+import { ROLLING_MONTHS, examplesFrom, loadEvalSet, migrateEvalFiles, saveEvalMonth, splitByMerchant } from "../../src/eval/dataset.js";
 import { LADDERS } from "../../src/core/ladders.js";
 import { estimateEval, formatMisses, formatReport, onlyProviders, runEval } from "../../src/eval/run.js";
 import { formulaComponents, matchTruth, sheetLines, type TruthRow } from "../../src/eval/truth.js";
@@ -66,13 +68,47 @@ describe("eval set", () => {
   const dir = mkdtempSync(join(tmpdir(), "expense-eval-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  it("keeps the latest 12 months and moves older ones to archive", () => {
+  it("keeps the latest 12 months live in the DB and archives older ones, never deleting them", async () => {
+    const db = await openDb(":memory:");
+    const archived: string[] = [];
     for (let m = 1; m <= ROLLING_MONTHS + 2; m += 1) {
       const month = `20${25 + Math.floor((m - 1) / 12)}-${String(((m - 1) % 12) + 1).padStart(2, "0")}`;
-      writeMonth(dir, month, [truth("סופר", "קניות בסופר", m, month)]);
+      archived.push(...(await saveEvalMonth(db, month, [truth("סופר", "קניות בסופר", m, month)])).archived);
     }
-    expect(readEvalSet(dir)).toHaveLength(ROLLING_MONTHS);
-    expect(readdirSync(join(dir, "archive")).sort()).toEqual(["2025-01.jsonl", "2025-02.jsonl"]);
+    expect(await loadEvalSet(db)).toHaveLength(ROLLING_MONTHS);
+    expect(archived).toEqual(["2025-01", "2025-02"]);
+    expect(Number((await db.execute("SELECT COUNT(*) AS n FROM eval_rows")).rows[0]!["n"])).toBe(ROLLING_MONTHS + 2);
+  });
+
+  it("saving a month again replaces it", async () => {
+    const db = await openDb(":memory:");
+    await saveEvalMonth(db, "2026-10", [truth("א", "קניות בסופר"), truth("ב", "קניות בסופר")]);
+    await saveEvalMonth(db, "2026-10", [truth("ג", "קניות בסופר")]);
+    expect((await loadEvalSet(db)).map((r) => r.merchant)).toEqual(["ג"]);
+  });
+
+  it("migrate:data moves the month files and archive into the DB, and running it twice changes nothing", async () => {
+    const files = mkdtempSync(join(tmpdir(), "eval-files-"));
+    mkdirSync(join(files, "archive"));
+    const line = (month: string) => `${JSON.stringify(truth("סופר", "קניות בסופר", 50, month))}\n`;
+    writeFileSync(join(files, "archive", "2025-09.jsonl"), line("2025-09"));
+    writeFileSync(join(files, "2026-10.jsonl"), line("2026-10") + line("2026-10"));
+    writeFileSync(join(files, "notes.txt"), "not a month");
+    const db = await openDb(":memory:");
+    for (let i = 0; i < 2; i += 1) {
+      expect(await migrateEvalFiles(db, files)).toEqual([
+        { month: "2025-09", archived: true, rows: 1 },
+        { month: "2026-10", archived: false, rows: 2 },
+      ]);
+    }
+    expect(await loadEvalSet(db)).toHaveLength(2);
+  });
+
+  it("label aliases round-trip through the DB; a new name overwrites", async () => {
+    const db = await openDb(":memory:");
+    await saveAliases(db, new Map([["סופר|פארם ישן", "פארם"], ["פנאי|קפה", "בתי קפה"]]));
+    await saveAliases(db, new Map([["סופר|פארם ישן", "רשתות פארם"]]));
+    expect(await loadAliases(db)).toEqual(new Map([["סופר|פארם ישן", "רשתות פארם"], ["פנאי|קפה", "בתי קפה"]]));
   });
 
   it("splits by merchant: no merchant is both an example and a test row", () => {

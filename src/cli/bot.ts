@@ -6,14 +6,15 @@ import { createChat, israelToday } from "../chat/index.js";
 import { createCore } from "../core/index.js";
 import type { Provider, ProviderName } from "../core/types.js";
 import { openDb } from "../db/client.js";
-import { examplesFrom, readEvalSet } from "../eval/dataset.js";
+import { loadAliases } from "../db/aliases.js";
+import { examplesFrom, loadEvalSet } from "../eval/dataset.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
 import { LocalStore, localFile } from "../store/index.js";
 import { BotApi } from "../telegram/api.js";
 import { approveMonth, runMonth } from "../month/index.js";
 import { telegramNotify } from "../month/notify.js";
 import { markReminded, reminderDue, reminderText } from "../month/reminder.js";
-import { loadAliases, loadLedger, loadTaxonomy, need } from "./context.js";
+import { loadLedger, loadTaxonomy, need } from "./context.js";
 
 const allowed = new Map(
   (process.env["TELEGRAM_ALLOWED_USERS"] ?? "")
@@ -26,11 +27,12 @@ const dataDir = need("EXPENSE_DATA_DIR");
 const exports = new LocalStore(join(dataDir, "exports"));
 const { store: books, key: workbook } = localFile(need("WORKBOOK_PATH"));
 const book = { books, workbook };
-const aliases = loadAliases(dataDir);
+const db = await openDb();
+const aliases = await loadAliases(db);
 const taxonomy = loadTaxonomy(aliases);
 const { ledger, skipped } = loadLedger(aliases);
 if (skipped.length) console.log(`no year in the file name, not used for past months: ${skipped.join(", ")}`);
-const examples = examplesFrom(readEvalSet(join(dataDir, "eval")));
+const examples = examplesFrom(await loadEvalSet(db));
 const providers: Partial<Record<ProviderName, Provider>> = { anthropic: new AnthropicProvider() };
 if (process.env["GEMINI_API_KEY"]) providers.gemini = new GeminiProvider();
 const core = createCore({
@@ -38,13 +40,12 @@ const core = createCore({
   budget: { softUsd: Number(process.env["BUDGET_SOFT_USD"] ?? 2), hardUsd: Number(process.env["BUDGET_HARD_USD"] ?? 3) },
 });
 const tg = new BotApi(need("TELEGRAM_BOT_TOKEN"));
-const db = await openDb();
 const log = (event: string, data: Record<string, unknown>) => console.log(new Date().toISOString(), event, JSON.stringify(data));
 const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger, log,
   // ✓ on a month's review copy: replace the workbook (backup kept), then reload the months the bot answers from.
   onApproveMonth: async (month) => {
     try {
-      const reply = await approveMonth(db, month, { ...book, backups: new LocalStore(join(dataDir, "backups")) }, israelToday(), join(dataDir, "eval"));
+      const reply = await approveMonth(db, month, { ...book, backups: new LocalStore(join(dataDir, "backups")) }, israelToday());
       const fresh = loadLedger(aliases).ledger;
       ledger.clear();
       for (const [k, v] of fresh) ledger.set(k, v);
@@ -60,7 +61,7 @@ const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, 
   onRunMonth: async (month, chatId) => {
     try {
       const result = await runMonth(month, {
-        db, exports, ...book, taxonomy, examples: examplesFrom(readEvalSet(join(dataDir, "eval"))), core,
+        db, exports, ...book, taxonomy, examples: examplesFrom(await loadEvalSet(db)), core,
         notify: telegramNotify(db, tg, chatId), log: (line) => log("month.run", { month, line }),
       });
       log("month.run_stage", { month, stage: result.stage });

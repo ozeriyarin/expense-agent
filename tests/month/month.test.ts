@@ -7,7 +7,7 @@ import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
 import { createCore, type Ladder, type Step } from "../../src/core/index.js";
 import { openDb } from "../../src/db/client.js";
 import { answerQuestion, listOpenQuestions } from "../../src/db/questions.js";
-import { readEvalSet } from "../../src/eval/dataset.js";
+import { loadEvalSet } from "../../src/eval/dataset.js";
 import { snapshotOf } from "../../src/eval/truth.js";
 import { editWorkbookCells } from "../../src/export/xlsx-cells.js";
 import { approvalText, approveMonth, explainCheck, fileFromHistory, mergeChatRows, monthOf, runMonth, type MonthDeps } from "../../src/month/index.js";
@@ -95,14 +95,14 @@ describe("monthly flow (spec v5-month)", () => {
     // Another month is approved first: ✓ on October writes only October's cells and keeps September's.
     writeFileSync(workbookPath, editWorkbookCells(readFileSync(workbookPath), "ספטמבר", [{ ref: "A1", kind: "formula", formula: "77", cached: 77 }]));
     const beforeApproval = readFileSync(workbookPath);
-    expect(await approveMonth(db, "2026-10", approve, "2026-11-01", join(dir, "eval"))).toMatch(/נסגר/);
+    expect(await approveMonth(db, "2026-10", approve, "2026-11-01")).toMatch(/נסגר/);
     const approved = XLSX.read(readFileSync(workbookPath), { type: "buffer", cellFormula: true });
     expect(snapshotOf(approved.Sheets["ספטמבר"]!)["A1"]?.value).toBe(77);
     expect(snapshotOf(approved.Sheets["אוקטובר"]!)).toEqual(snapshotOf(XLSX.read(readFileSync(review), { type: "buffer", cellFormula: true }).Sheets["אוקטובר"]!));
     expect(readFileSync(join(dir, "backups", "workbook-before-2026-10-2026-11-01.xlsx")).equals(beforeApproval)).toBe(true);
 
     // The approved month joins the set the next run reads: past-months lookup, model examples and eval.
-    const truth = readEvalSet(join(dir, "eval"));
+    const truth = await loadEvalSet(db);
     expect(truth.length).toBeGreaterThan(0);
     expect(truth.every((t) => t.month === "2026-10" && t.source !== "chat" && t.category !== "")).toBe(true);
     expect(truth).toContainEqual(expect.objectContaining({ category: CAR, subcategory: "סטרימינג" })); // the owner's answer

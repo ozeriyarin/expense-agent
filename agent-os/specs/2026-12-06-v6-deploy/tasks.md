@@ -4,7 +4,7 @@ Numbers follow `plan.md`. A task is done when its tests pass, typecheck is clean
 
 ## Phase A: offline code
 - [x] 1. Store port: `Store`, `LocalStore`, `MemoryStore`; month run, approval, uploads, backups, review copy moved onto it (2026-12-06, 181 tests; also: the review copy is sent to Telegram as a file with the approval)
-- [ ] 2. Tables `eval_rows`, `label_aliases`, `extra_labels`, `tg_updates`; readers on the DB; `npm run migrate:data`
+- [x] 2. Tables `eval_rows`, `label_aliases`, `extra_labels`, `tg_updates`; readers on the DB; `npm run migrate:data` (2026-12-06, 184 tests; the eval CLI reads and writes the DB too)
 - [ ] 3. Budget starts from this month's `call_log` (test: cold start after spend X reports X)
 - [ ] 4. ➕ labels in `extra_labels` (test: survives a restart; cleared after ✓)
 - [ ] 5. HTTP server: `/telegram` (401 without secret, dedup by `update_id`), `/tasks/*` (401 without OIDC), 404 elsewhere; ▶ and ✓ enqueue

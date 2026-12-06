@@ -2,15 +2,15 @@
 //   npm run eval                                   estimate + prompt preview, no model call
 //   npm run eval -- build <YYYY-MM> <exportsDir>   owner-confirmed rows of one month from the workbook + exports
 //   npm run eval -- run --max-usd <usd>            the real matrix run (spends money; refused above the cap)
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as XLSX from "xlsx";
 import { buildRequest, cachedBlock } from "../categorize/prompt.js";
-import { aliasLabel, parseAliases, taxonomyFromSheets, type Aliases } from "../categorize/taxonomy.js";
-import { parseCsv } from "../categorize/rules.js";
+import { aliasLabel, taxonomyFromSheets, type Aliases } from "../categorize/taxonomy.js";
 import type { Provider, ProviderName } from "../core/types.js";
+import { loadAliases } from "../db/aliases.js";
 import { active, dedup } from "../dedup/index.js";
-import { examplesFrom, readEvalSet, splitByMerchant, writeMonth } from "../eval/dataset.js";
+import { examplesFrom, loadEvalSet, saveEvalMonth, splitByMerchant } from "../eval/dataset.js";
 import { LADDERS } from "../core/ladders.js";
 import { estimateEval, formatMisses, formatReport, onlyProviders, ruleConflicts, runEval, testPairs } from "../eval/run.js";
 import { parseRules } from "../categorize/rules.js";
@@ -29,12 +29,12 @@ function need(name: string): string {
   return v;
 }
 const dataDir = need("EXPENSE_DATA_DIR");
-const evalDir = join(dataDir, "eval");
 const reportsDir = join(dataDir, "reports");
 const readBook = (path: string) => XLSX.read(readFileSync(path), { type: "buffer", cellFormula: true });
 const [command, ...args] = process.argv.slice(2);
-const aliasFile = join(dataDir, "seed", "label-aliases.csv");
-const aliases: Aliases = existsSync(aliasFile) ? parseAliases(parseCsv(readFileSync(aliasFile, "utf8"))) : new Map();
+// The eval set and the aliases live in the DB (spec v6-deploy D2); `npm run migrate:data` moved the files there.
+const db = await openDb();
+const aliases: Aliases = await loadAliases(db);
 
 if (command === "build") {
   const [month, exportsDir] = args;
@@ -58,10 +58,10 @@ if (command === "build") {
   const unreadable = read.unreadable;
   const lines = read.lines.map((l) => ({ ...l, subcategory: aliasLabel(aliases, l.category, l.subcategory) }));
   const r = matchTruth(month, rows, lines);
-  const { archived } = writeMonth(evalDir, month, r.truth);
+  const { archived } = await saveEvalMonth(db, month, r.truth);
   console.log(`${month}: ${files.length} exports, ${rows.length} rows; sheet lines ${lines.length} (${unreadable} unreadable formulas)`);
   console.log(`components ${r.components}: matched ${r.truth.length}, ambiguous ${r.ambiguous}, unmatched ${r.unmatched}`);
-  if (archived.length) console.log(`rolling set: moved ${archived.join(", ")} to eval/archive`);
+  if (archived.length) console.log(`rolling set: archived ${archived.join(", ")}`);
   process.exit(0);
 }
 
@@ -73,9 +73,9 @@ const taxonomy = taxonomyFromSheets(
   }),
   aliases,
 );
-const all = readEvalSet(evalDir);
+const all = await loadEvalSet(db);
 if (all.length === 0) {
-  console.error(`no eval months in ${evalDir}; run "eval build" first`);
+  console.error(`no eval months in the DB; run "eval build" (or "npm run migrate:data") first`);
   process.exit(1);
 }
 const { train, test } = splitByMerchant(all);
@@ -93,7 +93,7 @@ for (const r of estimate.perRung) console.log(`  ${r.step.padEnd(10)} ${r.model.
 console.log(`estimated full matrix: ${estimate.totalUsd.toFixed(4)} USD (1.5x margin)`);
 
 // Rules live in the DB once seeded (decision 2026-12-03); before the seed, the private CSV is the source.
-const stored = await loadRules(await openDb());
+const stored = await loadRules(db);
 const rules = stored.length > 0 ? stored : parseRules(readFileSync(join(dataDir, "seed", "merchant-map.csv"), "utf8"));
 console.log(`rules from ${stored.length > 0 ? "the DB" : "the merchant-map CSV (not seeded yet)"}`);
 const rc = ruleConflicts(all, rules);

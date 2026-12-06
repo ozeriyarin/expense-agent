@@ -18,7 +18,8 @@ export function need(name: string): string {
 
 export const readBook = (path: string) => XLSX.read(readFileSync(path), { type: "buffer", cellFormula: true });
 
-export function loadAliases(dataDir: string): Aliases {
+/** The private alias seed `seed/label-aliases.csv`; read once by `npm run migrate:data`, the DB is the truth after. */
+export function readAliasFile(dataDir: string): Aliases {
   const file = join(dataDir, "seed", "label-aliases.csv");
   return existsSync(file) ? parseAliases(parseCsv(readFileSync(file, "utf8"))) : new Map();
 }

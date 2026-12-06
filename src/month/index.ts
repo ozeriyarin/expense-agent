@@ -10,7 +10,7 @@ import { mergeChatInto } from "../db/questions.js";
 import { importFiles, type ExportFile } from "../db/import.js";
 import { loadRules } from "../db/rules.js";
 import type { DedupedTransaction } from "../dedup/index.js";
-import { writeMonth } from "../eval/dataset.js";
+import { saveEvalMonth } from "../eval/dataset.js";
 import type { Store } from "../store/index.js";
 import { HEBREW_MONTHS, sheetNameOf, snapshotOf, type TruthRow } from "../eval/truth.js";
 import { FREE, normLabel, planMonth, type Line, type Placement } from "../export/month-sheet.js";
@@ -355,10 +355,6 @@ export async function truthOf(db: Db, month: string): Promise<TruthRow[]> {
     .map((r) => ({ month, date: r.date, merchant: r.merchant, amount: r.amount, kind: r.kind, source: r.source, category: r.category!, subcategory: r.subcategory ?? "" }));
 }
 
-/**
- * ✓ in Telegram: back up the original, write this month's sheet into it, and add the month to the eval set when
- * `evalDir` is given. Refuses unless the run is at review.
- */
 export interface ApproveDeps {
   books: Store;
   workbook: string;
@@ -366,7 +362,11 @@ export interface ApproveDeps {
   backups: Store;
 }
 
-export async function approveMonth(db: Db, month: string, deps: ApproveDeps, today: string, evalDir?: string): Promise<string> {
+/**
+ * ✓ in Telegram: back up the original, write this month's sheet into it, and add the month to the eval set in the DB.
+ * Refuses unless the run is at review.
+ */
+export async function approveMonth(db: Db, month: string, deps: ApproveDeps, today: string): Promise<string> {
   const run = await getRun(db, month);
   // Runs reviewed before the store kept an absolute path; such a key is refused by the store and counts as missing.
   const hasReview = run?.reviewPath ? await deps.books.exists(run.reviewPath).catch(() => false) : false;
@@ -377,7 +377,7 @@ export async function approveMonth(db: Db, month: string, deps: ApproveDeps, tod
   // (decision 2026-12-06). A run reviewed before the edits were kept falls back to the whole review copy.
   if (run.edits) await deps.books.write(deps.workbook, editWorkbookCells(current, sheetNameOf(month), run.edits));
   else await deps.books.copy(run.reviewPath, deps.workbook);
-  if (evalDir) writeMonth(evalDir, month, await truthOf(db, month));
+  await saveEvalMonth(db, month, await truthOf(db, month));
   await setStage(db, month, "done");
   return `${monthName(month)} נסגר ✓ הגיליון הוחלף, הגיבוי נשמר.`;
 }

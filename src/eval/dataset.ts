@@ -1,31 +1,55 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Example } from "../categorize/prompt.js";
+import type { Db } from "../db/client.js";
 import { normLabel } from "../export/month-sheet.js";
 import type { TruthRow } from "./truth.js";
 
-/** Rolling set (decision 2026-12-03): the latest 12 approved months; older months move to `archive/`, never deleted. */
+/** Rolling set (decision 2026-12-03): the latest 12 approved months; older months are archived, never deleted. */
 export const ROLLING_MONTHS = 12;
 const MONTH_FILE = /^\d{4}-\d{2}\.jsonl$/;
 
-export function writeMonth(dir: string, month: string, rows: readonly TruthRow[]): { archived: string[] } {
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${month}.jsonl`), rows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf8");
-  const months = readdirSync(dir).filter((f) => MONTH_FILE.test(f)).sort();
-  const old = months.slice(0, Math.max(0, months.length - ROLLING_MONTHS));
-  if (old.length > 0) {
-    mkdirSync(join(dir, "archive"), { recursive: true });
-    for (const f of old) renameSync(join(dir, f), join(dir, "archive", f));
-  }
-  return { archived: old.map((f) => f.slice(0, 7)) };
+/**
+ * Replaces one month of the eval set in the DB (spec v6-deploy D2) and archives every month older than the latest 12.
+ * Returns the months that moved to the archive by this call.
+ */
+export async function saveEvalMonth(db: Db, month: string, rows: readonly TruthRow[], archived = false): Promise<{ archived: string[] }> {
+  await db.batch([
+    { sql: "DELETE FROM eval_rows WHERE month = ?", args: [month] },
+    ...rows.map((r) => ({ sql: "INSERT INTO eval_rows (month, archived, row) VALUES (?, ?, ?)", args: [month, archived ? 1 : 0, JSON.stringify(r)] })),
+  ], "write");
+  const live = (await db.execute("SELECT DISTINCT month FROM eval_rows WHERE archived = 0 ORDER BY month")).rows.map((r) => String(r["month"]));
+  const old = live.slice(0, Math.max(0, live.length - ROLLING_MONTHS));
+  for (const m of old) await db.execute({ sql: "UPDATE eval_rows SET archived = 1 WHERE month = ?", args: [m] });
+  return { archived: old };
 }
 
-export function readEvalSet(dir: string): TruthRow[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((f) => MONTH_FILE.test(f))
-    .sort()
-    .flatMap((f) => readFileSync(join(dir, f), "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as TruthRow));
+/** The live eval set: the latest 12 approved months, in month order. */
+export async function loadEvalSet(db: Db): Promise<TruthRow[]> {
+  const r = await db.execute("SELECT row FROM eval_rows WHERE archived = 0 ORDER BY month, id");
+  return r.rows.map((x) => JSON.parse(String(x["row"])) as TruthRow);
+}
+
+/** The eval set as files (`<month>.jsonl`, archived ones under `archive/`): read once by `npm run migrate:data`. */
+export function readEvalFiles(dir: string): Array<{ month: string; archived: boolean; rows: TruthRow[] }> {
+  const read = (folder: string, archived: boolean) =>
+    !existsSync(folder) ? [] : readdirSync(folder).filter((f) => MONTH_FILE.test(f)).sort().map((f) => ({
+      month: f.slice(0, 7),
+      archived,
+      rows: readFileSync(join(folder, f), "utf8").split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as TruthRow),
+    }));
+  return [...read(join(dir, "archive"), true), ...read(dir, false)];
+}
+
+/** Every month file into the DB, archived months first so the rolling rule sees them in order. */
+export async function migrateEvalFiles(db: Db, dir: string): Promise<Array<{ month: string; archived: boolean; rows: number }>> {
+  const out: Array<{ month: string; archived: boolean; rows: number }> = [];
+  for (const f of readEvalFiles(dir)) {
+    await saveEvalMonth(db, f.month, f.rows, f.archived);
+    out.push({ month: f.month, archived: f.archived, rows: f.rows.length });
+  }
+  const live = new Set((await db.execute("SELECT DISTINCT month FROM eval_rows WHERE archived = 0")).rows.map((r) => String(r["month"])));
+  return out.map((m) => ({ ...m, archived: !live.has(m.month) }));
 }
 
 /** FNV-1a: a stable bucket per merchant, so the split never changes between runs. */
