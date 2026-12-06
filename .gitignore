@@ -34,3 +34,6 @@ coverage/
 .idea/
 .DS_Store
 Thumbs.db
+
+# personal hookify rules (Claude Code)
+.claude/hookify.*.local.md

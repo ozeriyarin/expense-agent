@@ -1,0 +1,2 @@
+# guard.py (global hooks): paths with real data; tools never display, copy or write them
+C:\expense-data

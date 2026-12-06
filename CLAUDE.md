@@ -35,7 +35,7 @@ Read it first in every session, update Status / Next / Decisions as they change,
 - `agent-os/product/` (mission, roadmap, tech-stack) and `agent-os/standards/` set the frame.
 - One spec per milestone in `agent-os/specs/<date>-<slug>/`: `spec.md` (goal, scope, numbered acceptance criteria,
   design), `plan.md`, `tasks.md`. Build order and decisions come from the project note; do not re-decide them.
-- Order: spec -> code + tests -> `npm run typecheck` -> `npm test` -> eval report if prompts/models changed -> notes -> commit.
+- Order: spec -> code + tests -> `npm run typecheck` -> `npm test` -> eval report if prompts/models changed -> notes -> commit -> `/code-review` on the diff before push (solo repo, no reviewer agent).
 
 ## Commands
 
@@ -45,4 +45,22 @@ npm run hooks:install        # once per clone: git pre-commit guard + tests
 npm run typecheck
 npm test
 npm run guard -- --all       # scan the whole tree for data/secrets
+npm run import -- <file>     # import one export (Cal / Isracard / Hapoalim), idempotent
+npm run questions            # answer pending "ask when unsure" rows
 ```
+
+## Layout
+
+`src/core` (hooks, budget, ladders, walker, tracing) | `src/providers` (anthropic, gemini, fake) | `src/parsers` |
+`src/dedup` | `src/db` | `src/cli`. Tests mirror this under `tests/`, 60 cases, all offline.
+
+## Environment
+
+`.env` keys: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `VOYAGE_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`,
+`EXPENSE_DATA_DIR` (default `C:\expense-data`), `BUDGET_HARD_USD=3`, `BUDGET_SOFT_USD=2`, `DATABASE_URL` (file or Turso).
+
+## Gotchas
+
+- `git commit` runs the guard plus the full vitest suite twice (git hook and Claude Code hook); expect about a minute.
+- Hookify rules in `.claude/hookify.*.local.md` must stay pure ASCII (Windows cp1255 parse breaks on emoji).
+- learning-output-style is on in this repo: expect to be asked to write the decision-shaping code yourself.

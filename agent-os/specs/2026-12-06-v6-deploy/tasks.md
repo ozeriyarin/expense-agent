@@ -1,0 +1,28 @@
+# Tasks: deploy (milestone 8)
+
+Numbers follow `plan.md`. A task is done when its tests pass, typecheck is clean and the guard is green.
+
+## Phase A: offline code
+- [x] 1. Store port: `Store`, `LocalStore`, `MemoryStore`; month run, approval, uploads, backups, review copy moved onto it (2026-12-06, 181 tests; also: the review copy is sent to Telegram as a file with the approval)
+- [ ] 2. Tables `eval_rows`, `label_aliases`, `extra_labels`, `tg_updates`; readers on the DB; `npm run migrate:data`
+- [ ] 3. Budget starts from this month's `call_log` (test: cold start after spend X reports X)
+- [ ] 4. ➕ labels in `extra_labels` (test: survives a restart; cleared after ✓)
+- [ ] 5. HTTP server: `/telegram` (401 without secret, dedup by `update_id`), `/tasks/*` (401 without OIDC), 404 elsewhere; ▶ and ✓ enqueue
+- [ ] 6. GCS store, Cloud Tasks, Secret Manager, OIDC verifier adapters with fakes
+- [ ] 7. Graph store: refresh + rotation, approot, PUT upload, copy, eTag, 423, write alert; `npm run graph:login`; refresh-token lifetime checked
+- [ ] 8. Workbook cache with eTag reload
+- [ ] 9. `TRACE_SINK=stdout`
+
+## Phase B: packaging
+- [ ] 10. Dockerfile + .dockerignore (image builds locally)
+- [ ] 11. `scripts/deploy.ps1`; vault pause/resume scripts; Hosting and costs row
+
+## Phase C: owner setup
+- [ ] 12. Turso DB + import + token
+- [ ] 13. GCP bucket, service account, queue, secrets
+- [ ] 14. Azure app, `graph:login`, workbooks moved to `Apps/expense-agent/`
+- [ ] 15. Local `.env` on Turso, `migrate:data`, local bot stopped
+
+## Phase D: deploy and acceptance
+- [ ] 16. Deploy; acceptance criteria 1-9
+- [ ] 17. December 2026 closed from the cloud (criterion 10)

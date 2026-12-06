@@ -4,9 +4,16 @@
       {
         "matcher": "Bash",
         "hooks": [
-          { "type": "command", "command": "node scripts/claude-pre-commit-hook.mjs", "timeout": 120 }
+          {
+            "type": "command",
+            "command": "node scripts/claude-pre-commit-hook.mjs",
+            "timeout": 120
+          }
         ]
       }
     ]
+  },
+  "enabledPlugins": {
+    "learning-output-style@claude-plugins-official": true
   }
 }
