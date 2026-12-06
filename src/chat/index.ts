@@ -6,6 +6,7 @@ import { GuardRejectedError } from "../core/types.js";
 import type { Db } from "../db/client.js";
 import { answerQuestion, answerWithLabel, getQuestion, listOpenQuestions, undoAnswer } from "../db/questions.js";
 import { optionText, questionMessage, questionMessages } from "./questions.js";
+import { answerSlot } from "../month/slots.js";
 import { addRule } from "../db/rules.js";
 import type { Buttons, TelegramApi, TgCallbackQuery, TgMessage, TgUpdate } from "../telegram/api.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
@@ -379,6 +380,13 @@ export function createChat(deps: ChatDeps) {
       return;
     }
     if (op === "O") { await deps.tg.editMessage(chatId, msgId, "לאיזה בלוק?", questionBlocks(Number(a))); return; }
+    if (op === "S") {
+      // A full block in the month sheet: the owner picks the row to give up or to add to (month/slots.ts).
+      const reply = await answerSlot(deps.db, Number(a), Number(b));
+      await deps.tg.editMessage(chatId, msgId, reply ?? "השאלה הזאת כבר נענתה.");
+      if (reply) log("month.slot_answered", { slotId: Number(a), user });
+      return;
+    }
     if (op === "Q") { await deps.tg.editMessage(chatId, msgId, `${CATEGORIES[Number(b)] ?? ""}: בחר שורה`, questionLabels(Number(a), Number(b))); return; }
     if (op === "N") {
       const category = CATEGORIES[Number(b)];

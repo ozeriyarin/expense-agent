@@ -13,13 +13,14 @@ import { loadRules } from "../db/rules.js";
 import type { DedupedTransaction } from "../dedup/index.js";
 import { writeMonth } from "../eval/dataset.js";
 import { HEBREW_MONTHS, sheetNameOf, snapshotOf, type TruthRow } from "../eval/truth.js";
-import { normLabel, planMonth, type Line, type Placement } from "../export/month-sheet.js";
+import { FREE, normLabel, planMonth, type Line, type Placement } from "../export/month-sheet.js";
 import { editWorkbookCells } from "../export/xlsx-cells.js";
 import { runGate, sheetValue, type CheckResult, type Outcome } from "../gate/index.js";
 import { parseExport, type ParseResult } from "../parsers/index.js";
+import { saveSlotNeeds, slotChoices } from "./slots.js";
 
 /** Where a month's run stopped (spec v5-month). Running again continues from the first stage not done. */
-export type Stage = "import" | "categorize" | "questions" | "gate" | "review" | "done";
+export type Stage = "import" | "categorize" | "questions" | "slots" | "gate" | "review" | "done";
 
 export interface MonthDeps {
   db: Db;
@@ -31,7 +32,12 @@ export interface MonthDeps {
   /** Needed only when the month has rows without a category. */
   core?: Core;
   /** Sends the questions and the approval message; without it the run says what to do instead. */
-  notify?: { questions: (txnIds: number[]) => Promise<number>; approval: (month: string, text: string) => Promise<void> };
+  notify?: {
+    questions: (txnIds: number[]) => Promise<number>;
+    approval: (month: string, text: string) => Promise<void>;
+    /** Full-block questions (month_slots ids); returns how many were sent. */
+    slots?: (slotIds: number[]) => Promise<number>;
+  };
   log?: (line: string) => void;
 }
 
@@ -223,12 +229,17 @@ export function reviewPathOf(workbookPath: string, month: string): string {
 
 export function approvalText(month: string, lines: readonly Line[], placements: readonly Placement[], newMerchants: readonly string[]): string {
   const b = balanceOf(totalsOf(lines));
+  // Filling an empty "רשמו ... בלחיצה" slot changes nothing of the owner's, so it is only counted; replacing a real
+  // label is the one thing to check, so each one is listed (Yarin 2026-12-06: the long list hid the one rename).
   const changed = placements.filter((p) => p.how !== "existing");
+  const renamed = changed.filter((p) => p.previousLabel !== null && !FREE.test(p.previousLabel));
+  const filled = changed.length - renamed.length;
   return [
     `${monthName(month)}: עותק לבדיקה מוכן`,
     `הכנסות ${money(b.income)} · חסכונות ${money(b.savings)} · הוצאות ${money(b.expenses)}`,
     `מאזן ${money(b.balance)}`,
-    changed.length ? `שורות חדשות או ששמן שונה (${changed.length}):\n${changed.map((p) => `• ${p.category} / ${p.subcategory}${p.previousLabel ? ` (היה: ${p.previousLabel})` : ""}`).join("\n")}` : "אין שורות חדשות בגיליון.",
+    filled ? `שורות חדשות במקומות ריקים: ${filled}` : "",
+    renamed.length ? `⚠️ שורות קיימות שהוחלפו (${renamed.length}):\n${renamed.map((p) => `• ${p.category}: ${p.previousLabel} ← ${p.subcategory}`).join("\n")}` : "לא הוחלפה אף שורה קיימת.",
     newMerchants.length ? `בתי עסק חדשים: ${newMerchants.length}` : "",
     "לאשר ולהחליף את הגיליון? הקובץ המקורי נשמר בגיבוי.",
   ].filter(Boolean).join("\n");
@@ -289,7 +300,15 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   const prevName = HEBREW_MONTHS[(Number(month.slice(5, 7)) + 10) % 12]!;
   const reference = month.endsWith("-01") || !wb.Sheets[prevName] ? {} : snapshotOf(wb.Sheets[prevName]!);
   const lines = linesOf(rows);
-  const { edits, placements } = planMonth(snapshotOf(ws), lines, reference);
+  const { edits, placements, needs } = planMonth(snapshotOf(ws), lines, reference, await slotChoices(db, month));
+  if (needs.length) {
+    // A full block stops the run: the owner picks the row (decision 2026-12-06), nothing is written before that.
+    await setStage(db, month, "slots");
+    const ids = await saveSlotNeeds(db, month, needs);
+    const sent = deps.notify?.slots ? await deps.notify.slots(ids) : 0;
+    const list = needs.map((n) => `  ${n.category}: no empty row for ${n.subcategory} (options: ${n.options.join(", ")})`).join("\n");
+    return { stage: "slots", message: `${needs.length} full-block questions${sent ? " sent to Telegram" : ""}. Answer them, then run again.\n${list}` };
+  }
   const parsed: ParseResult[] = files.map((f) => parseExport(readFileSync(f))).filter((p) => p.transactions.some((t) => monthOf(t) === month));
   const outcomes = new Map<DedupedTransaction, Outcome>();
   for (const r of rows) { const o = outcomeOf(r); if (o) outcomes.set(r, o); }

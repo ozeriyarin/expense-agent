@@ -9,7 +9,7 @@ import { openDb } from "../../src/db/client.js";
 import { answerQuestion, listOpenQuestions } from "../../src/db/questions.js";
 import { readEvalSet } from "../../src/eval/dataset.js";
 import { snapshotOf } from "../../src/eval/truth.js";
-import { approveMonth, explainCheck, fileFromHistory, mergeChatRows, monthOf, runMonth, type MonthDeps } from "../../src/month/index.js";
+import { approvalText, approveMonth, explainCheck, fileFromHistory, mergeChatRows, monthOf, runMonth, type MonthDeps } from "../../src/month/index.js";
 import { rowsToXlsx } from "../../src/parsers/index.js";
 import { BrainProvider } from "../fixtures/brain-provider.js";
 import { isracardRows } from "../fixtures/synthetic-exports.js";
@@ -95,6 +95,16 @@ describe("monthly flow (spec v5-month)", () => {
     expect(truth).toContainEqual(expect.objectContaining({ category: CAR, subcategory: "סטרימינג" })); // the owner's answer
     expect((await runMonth("2026-10", deps)).stage).toBe("done");
     expect(await approveMonth(db, "2026-10", workbookPath, join(dir, "backups"), "2026-11-01")).toMatch(/אין עותק/);
+  });
+
+  it("the approval message counts filled empty slots and lists only replaced labels", () => {
+    const lines = [{ category: FUN, subcategory: "בתי קפה", amounts: [10] }];
+    const at = (subcategory: string, previousLabel: string | null, how: "free_slot" | "renamed_unused" | "existing") => ({ category: FUN, subcategory, row: 33, how, previousLabel, total: 10 });
+    const text = approvalText("2026-06", lines, [at("פרחים", "רשמו הוצאה בלחיצה", "free_slot"), at("מתנות", null, "free_slot"), at("משיכת כסף", "לימודים וקורסים", "renamed_unused"), at("בתי קפה", "בתי קפה", "existing")], []);
+    expect(text).toContain("שורות חדשות במקומות ריקים: 2");
+    expect(text).toContain(`• ${FUN}: לימודים וקורסים ← משיכת כסף`);
+    expect(text).not.toContain("פרחים");
+    expect(approvalText("2026-06", lines, [at("פרחים", "רשמו הוצאה בלחיצה", "free_slot")], [])).toContain("לא הוחלפה אף שורה קיימת.");
   });
 
   it("an installment belongs to the month before its billing date", () => {

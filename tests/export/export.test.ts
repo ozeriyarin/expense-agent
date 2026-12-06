@@ -1,7 +1,7 @@
 import { strToU8, unzipSync, zipSync } from "fflate";
 import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
-import { formulaOf, planMonth, type SheetSnapshot } from "../../src/export/month-sheet.js";
+import { formulaOf, planMonth, slotKey, type SheetSnapshot } from "../../src/export/month-sheet.js";
 import { editSheetXml, editWorkbookCells, forceRecalcOnLoad } from "../../src/export/xlsx-cells.js";
 
 function workbookWithChart(): Uint8Array {
@@ -100,14 +100,33 @@ describe("month sheet planner", () => {
     expect(edits.some((e) => e.ref === "J16")).toBe(false); // a row with a value is never touched
   });
 
-  it("renames the last unused template row when the block has no free slot", () => {
+  describe("a full block asks the owner instead of replacing a label (decision 2026-12-06)", () => {
     const full: SheetSnapshot = {};
     for (let r = 15; r <= 29; r++) {
-      full[`H${r}`] = { label: `תבנית ${r}` };
+      full[`H${r}`] = { label: r === 27 ? "שונות" : `תבנית ${r}` };
       full[`J${r}`] = { value: r === 29 ? 10 : 0 };
     }
-    const { placements } = planMonth(full, [{ category: "דיור", subcategory: "קניות לבית", amounts: [5] }]);
-    expect(placements[0]).toMatchObject({ row: 28, how: "renamed_unused", previousLabel: "תבנית 28" });
+    const line = { category: "דיור", subcategory: "קניות לבית", amounts: [5, 7.5] };
+
+    it("returns a need with the rows that have no money and the שונות row, and writes nothing for it", () => {
+      const { edits, placements, needs } = planMonth(full, [line]);
+      expect(placements).toEqual([]);
+      expect(edits).toEqual([]);
+      expect(needs).toEqual([{ category: "דיור", subcategory: "קניות לבית", total: 12.5, options: [...Array.from({ length: 14 }, (_, i) => 15 + i).filter((r) => r !== 27).map((r) => `replace:תבנית ${r}`), "merge:שונות"] }]);
+    });
+
+    it("replace: takes the row the owner picked", () => {
+      const { placements, needs } = planMonth(full, [line], {}, { [slotKey("דיור", "קניות לבית")]: "replace:תבנית 20" });
+      expect(needs).toEqual([]);
+      expect(placements[0]).toMatchObject({ row: 20, how: "replaced_by_owner", previousLabel: "תבנית 20" });
+    });
+
+    it("merge: adds the amounts to the שונות row", () => {
+      const { edits, placements, needs } = planMonth(full, [line, { category: "דיור", subcategory: "שונות", amounts: [3] }], {}, { [slotKey("דיור", "קניות לבית")]: "merge:שונות" });
+      expect(needs).toEqual([]);
+      expect(placements.map((p) => [p.subcategory, p.row, p.how])).toEqual([["שונות", 27, "existing"]]);
+      expect(edits).toContainEqual({ ref: "J27", kind: "formula", formula: "5+7.5+3", cached: 15.5 });
+    });
   });
 
   it("refuses unknown categories and rows that already hold a value", () => {

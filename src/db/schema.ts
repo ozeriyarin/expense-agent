@@ -94,6 +94,18 @@ export const SCHEMA: string[] = [
     explained TEXT NOT NULL DEFAULT '[]',
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  // A full block's question (decision 2026-12-06): which row the owner gives up, or which row takes the amounts.
+  `CREATE TABLE IF NOT EXISTS month_slots (
+    id INTEGER PRIMARY KEY,
+    month TEXT NOT NULL,
+    category TEXT NOT NULL,
+    subcategory TEXT NOT NULL,
+    total REAL NOT NULL,
+    options TEXT NOT NULL,
+    choice TEXT,
+    answered_at TEXT,
+    UNIQUE (month, category, subcategory)
+  )`,
   // Short-lived chat memory per chat: the last spending question (for follow-ups) and an awaited typed amount.
   `CREATE TABLE IF NOT EXISTS chat_state (
     chat_id TEXT NOT NULL,

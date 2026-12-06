@@ -28,11 +28,15 @@ read (exports follow the billing date, so a month's purchases sit in files of tw
    one per merchant (same name, same direction): one answer files all its rows and saves a merchant rule. Bit,
    transfers, cheques and cash withdrawals stay one per row and make no rule. "אחר" opens the block and label menus,
    so every answer ends in a label.
-5. **gate**: the completeness gate on the month's rows and the export files that hold them. A failed check stops the
+5. **slots** (decision 2026-12-06): each label takes its own row, the row the previous month used for it, or an empty
+   "רשמו ... בלחיצה" slot. When a block has none left, no label is replaced: the run stops and asks in Telegram
+   (`month_slots`, buttons `S:<id>:<i>`): "במקום: <a row with no money this month>" or "לצרף לשונות". Run again after.
+   The approval message counts empty-slot fills and lists every replaced label.
+6. **gate**: the completeness gate on the month's rows and the export files that hold them. A failed check stops the
    run; `npm run month -- explain <YYYY-MM> <check-id>` accepts a legitimate difference (never the questions check).
-6. **review copy**: the month's lines (one formula component per row, refunds negative) are placed by `planMonth`
+7. **review copy**: the month's lines (one formula component per row, refunds negative) are placed by `planMonth`
    into a copy of the workbook next to the original: `<name> - <month> לבדיקה.xlsx`. The original is untouched.
-7. **approval**: the bot sends a summary (income, savings, expenses, balance, renamed and new rows, new merchants)
+8. **approval**: the bot sends a summary (income, savings, expenses, balance, renamed and new rows, new merchants)
    with ✓ אשר והחלף / ✗ לא עכשיו. ✓ backs up the original to `EXPENSE_DATA_DIR/backups` and replaces it with the
    copy; the bot reloads the workbook months it answers from. The month's file rows with their final labels join
    `EXPENSE_DATA_DIR/eval` (latest 12 months, older archived), so the next month's past-months lookup, the model's
