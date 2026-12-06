@@ -11,6 +11,7 @@ import { importFiles, type ExportFile } from "../db/import.js";
 import { loadRules } from "../db/rules.js";
 import type { DedupedTransaction } from "../dedup/index.js";
 import { saveEvalMonth } from "../eval/dataset.js";
+import { clearExtraLabels } from "../db/extra-labels.js";
 import type { Store } from "../store/index.js";
 import { HEBREW_MONTHS, sheetNameOf, snapshotOf, type TruthRow } from "../eval/truth.js";
 import { FREE, normLabel, planMonth, type Line, type Placement } from "../export/month-sheet.js";
@@ -378,6 +379,8 @@ export async function approveMonth(db: Db, month: string, deps: ApproveDeps, tod
   if (run.edits) await deps.books.write(deps.workbook, editWorkbookCells(current, sheetNameOf(month), run.edits));
   else await deps.books.copy(run.reviewPath, deps.workbook);
   await saveEvalMonth(db, month, await truthOf(db, month));
+  // The month's ➕ labels are rows in the sheet now; the taxonomy reads them from there after the next restart.
+  await clearExtraLabels(db, month);
   await setStage(db, month, "done");
   return `${monthName(month)} נסגר ✓ הגיליון הוחלף, הגיבוי נשמר.`;
 }

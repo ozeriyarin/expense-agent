@@ -8,6 +8,7 @@ import { answerQuestion, answerWithLabel, getQuestion, listOpenQuestions, undoAn
 import { optionText, questionMessage, questionMessages } from "./questions.js";
 import { answerSlot } from "../month/slots.js";
 import { addRule } from "../db/rules.js";
+import { saveExtraLabel } from "../db/extra-labels.js";
 import { rulesMenu } from "./rules-menu.js";
 import { monthName, previousMonth, saveUpload } from "../month/reminder.js";
 import type { Store } from "../store/index.js";
@@ -298,7 +299,11 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
       const existing = labels.find((l) => l === name);
       try { await answerWithLabel(deps.db, newLabel.questionId, newLabel.category, name, `telegram:${user}`); }
       catch { await deps.tg.sendMessage(chatId, "השאלה הזאת כבר נענתה."); return; }
-      if (!existing) labels.push(name); // offered in the menus from now on; the sheet gets the row when the month closes
+      // Offered in the menus from now on, also after a restart (stored); the sheet gets the row when the month closes.
+      if (!existing) {
+        labels.push(name);
+        await saveExtraLabel(deps.db, newLabel.questionId, newLabel.category, name, `telegram:${user}`);
+      }
       log("chat.new_label", { category: newLabel.category, user });
       await deps.tg.sendMessage(chatId, `נענתה: ${newLabel.category} / ${name} ✓${existing ? "" : "\nשורה חדשה: תתווסף לגיליון בסגירת החודש."}`, undoButton(newLabel.questionId));
       return;

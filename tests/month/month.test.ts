@@ -95,7 +95,10 @@ describe("monthly flow (spec v5-month)", () => {
     // Another month is approved first: ✓ on October writes only October's cells and keeps September's.
     writeFileSync(workbookPath, editWorkbookCells(readFileSync(workbookPath), "ספטמבר", [{ ref: "A1", kind: "formula", formula: "77", cached: 77 }]));
     const beforeApproval = readFileSync(workbookPath);
+    await db.execute("INSERT INTO extra_labels (category, label, month, created_by) VALUES ('x', 'a', '2026-10', 't'), ('x', 'b', '2026-11', 't')");
     expect(await approveMonth(db, "2026-10", approve, "2026-11-01")).toMatch(/נסגר/);
+    // ✓ clears that month's ➕ labels only: the sheet holds them now.
+    expect((await db.execute("SELECT month FROM extra_labels")).rows.map((r) => r["month"])).toEqual(["2026-11"]);
     const approved = XLSX.read(readFileSync(workbookPath), { type: "buffer", cellFormula: true });
     expect(snapshotOf(approved.Sheets["ספטמבר"]!)["A1"]?.value).toBe(77);
     expect(snapshotOf(approved.Sheets["אוקטובר"]!)).toEqual(snapshotOf(XLSX.read(readFileSync(review), { type: "buffer", cellFormula: true }).Sheets["אוקטובר"]!));

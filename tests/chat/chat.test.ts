@@ -6,6 +6,7 @@ import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
 import { createCore, type CallRequest, type CallResult, type Ladder, type Provider, type Step } from "../../src/core/index.js";
 import { openDb } from "../../src/db/client.js";
 import { loadRules, seedRules } from "../../src/db/rules.js";
+import { loadExtraLabels, mergeExtraLabels } from "../../src/db/extra-labels.js";
 import { MemoryStore } from "../../src/store/index.js";
 import { FakeTelegram, type TgUpdate } from "../../src/telegram/api.js";
 
@@ -298,6 +299,12 @@ describe("corrections and questions", () => {
     expect(brain.calls.length).toBe(calls);
     expect(tg.sent.at(-1)!.text).toMatch(new RegExp(`נענתה: ${FUN} / השכרת רכב ✓[\\s\\S]*שורה חדשה`));
     expect((await db.execute("SELECT subcategory, categorized_by FROM transactions WHERE id = 1")).rows[0]).toMatchObject({ subcategory: "השכרת רכב", categorized_by: "owner" });
+
+    // Stored under the month of the row it answered, so a restart keeps it (spec v6 D10).
+    const month = String((await db.execute("SELECT substr(date, 1, 7) AS m FROM transactions WHERE id = 1")).rows[0]!["m"]);
+    expect(await loadExtraLabels(db)).toEqual([{ category: FUN, label: "השכרת רכב", month, createdBy: "telegram:owner" }]);
+    const afterRestart = mergeExtraLabels(taxonomyFromSheets([]), await loadExtraLabels(db));
+    expect(afterRestart[FUN]).toContain("השכרת רכב");
 
     // ↩ after ➕ goes back to the blocks and drops the wait: the next text is a normal message.
     await db.execute("INSERT INTO questions (txn_id, type, text, options) VALUES (3, 'category', 'Unsure', '[\"other\"]')");

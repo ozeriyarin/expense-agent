@@ -8,6 +8,7 @@ import type { Provider, ProviderName } from "../core/types.js";
 import { openDb } from "../db/client.js";
 import { loadAliases } from "../db/aliases.js";
 import { callLogger, monthSpendSync } from "../db/spend.js";
+import { loadExtraLabels, mergeExtraLabels } from "../db/extra-labels.js";
 import { examplesFrom, loadEvalSet } from "../eval/dataset.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
 import { LocalStore, localFile } from "../store/index.js";
@@ -30,7 +31,8 @@ const { store: books, key: workbook } = localFile(need("WORKBOOK_PATH"));
 const book = { books, workbook };
 const db = await openDb();
 const aliases = await loadAliases(db);
-const taxonomy = loadTaxonomy(aliases);
+// Labels made with ➕ in months not yet closed come back into the menus (spec v6 D10).
+const taxonomy = mergeExtraLabels(loadTaxonomy(aliases), await loadExtraLabels(db));
 const { ledger, skipped } = loadLedger(aliases);
 if (skipped.length) console.log(`no year in the file name, not used for past months: ${skipped.join(", ")}`);
 const examples = examplesFrom(await loadEvalSet(db));

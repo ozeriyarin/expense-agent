@@ -10,6 +10,7 @@ import type { Provider, ProviderName } from "../core/types.js";
 import { openDb } from "../db/client.js";
 import { loadAliases } from "../db/aliases.js";
 import { callLogger } from "../db/spend.js";
+import { loadExtraLabels, mergeExtraLabels } from "../db/extra-labels.js";
 import { examplesFrom, loadEvalSet } from "../eval/dataset.js";
 import { explainCheck, runMonth } from "../month/index.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
@@ -55,7 +56,7 @@ const tg = token && Number.isFinite(chatId) ? new BotApi(token) : null;
 const notify = tg ? telegramNotify(db, tg, chatId) : undefined;
 
 const result = await runMonth(month, {
-  db, exports: new LocalStore(join(dataDir, "exports")), books, workbook, taxonomy: loadTaxonomy(await loadAliases(db)),
+  db, exports: new LocalStore(join(dataDir, "exports")), books, workbook, taxonomy: mergeExtraLabels(loadTaxonomy(await loadAliases(db)), await loadExtraLabels(db)),
   examples: examplesFrom(await loadEvalSet(db)), ...(core && { core }), ...(notify && { notify }),
   log: (line) => console.log(line),
 }).catch((error: unknown) => {
