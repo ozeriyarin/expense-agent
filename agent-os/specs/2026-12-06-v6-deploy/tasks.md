@@ -7,7 +7,7 @@ Numbers follow `plan.md`. A task is done when its tests pass, typecheck is clean
 - [x] 2. Tables `eval_rows`, `label_aliases`, `extra_labels`, `tg_updates`; readers on the DB; `npm run migrate:data` (2026-12-06, 184 tests; the eval CLI reads and writes the DB too)
 - [x] 3. Budget starts from this month's `call_log` (test: cold start after spend X reports X) (2026-12-06, 190 tests; call_log was never written before, now every call is logged)
 - [x] 4. ➕ labels in `extra_labels` (test: survives a restart; cleared after ✓) (2026-12-06, 192 tests)
-- [ ] 5. HTTP server: `/telegram` (401 without secret, dedup by `update_id`), `/tasks/*` (401 without OIDC), 404 elsewhere; ▶ and ✓ enqueue
+- [x] 5. HTTP server: `/telegram` (401 without secret, dedup by `update_id`), `/tasks/*` (401 without OIDC), 404 elsewhere; ▶ and ✓ enqueue (2026-12-06, 202 tests; src/server + src/month/actions shared with the PC bot; `npm run bot` refuses while a webhook is set unless `--take-over`. The cloud entry that wires real stores, OIDC and Cloud Tasks comes with tasks 6-7.)
 - [ ] 6. GCS store, Cloud Tasks, Secret Manager, OIDC verifier adapters with fakes
 - [ ] 7. Graph store: refresh + rotation, approot, PUT upload, copy, eTag, 423, write alert; `npm run graph:login`; refresh-token lifetime checked
 - [ ] 8. Workbook cache with eTag reload

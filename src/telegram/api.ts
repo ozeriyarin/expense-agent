@@ -95,6 +95,16 @@ export class BotApi implements TelegramApi {
     await this.call("answerCallbackQuery", { callback_query_id: callbackId, ...(text && { text }) });
   }
 
+  /** The webhook URL Telegram posts to, or "" when the bot is in polling mode. */
+  async webhookUrl(): Promise<string> {
+    return (await this.call<{ url?: string }>("getWebhookInfo", {})).url ?? "";
+  }
+
+  /** Back to polling (the PC bot); the cloud sets it again with its deploy step. */
+  async deleteWebhook(): Promise<void> {
+    await this.call("deleteWebhook", { drop_pending_updates: false });
+  }
+
   sendDocument(chatId: number, file: { name: string; bytes: Uint8Array }, caption?: string): Promise<TgMessage> {
     const form = new FormData();
     form.set("chat_id", String(chatId));

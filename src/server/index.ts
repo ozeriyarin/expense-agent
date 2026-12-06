@@ -1,0 +1,141 @@
+import { timingSafeEqual } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { Db } from "../db/client.js";
+import type { TelegramApi, TgUpdate } from "../telegram/api.js";
+
+/**
+ * The cloud entry (spec v6-deploy D3-D6, D12): one Cloud Run service, no framework.
+ *   POST /telegram        Telegram webhook; secret header checked, each update_id handled once, chat handled in the request
+ *   POST /tasks/month     Cloud Tasks: run the month for a chat (▶)
+ *   POST /tasks/approve   Cloud Tasks: approve the month (✓)
+ *   POST /tasks/remind    Cloud Scheduler: the reminder on the 1st
+ * Every /tasks call needs a Google OIDC token; anything else is 404.
+ */
+export interface ServerRequest { method: string; path: string; headers: Record<string, string | undefined>; body: string }
+export interface ServerResponse { status: number; body: string }
+
+export type MonthTask = { month: string; chatId: number };
+export type Task = ({ kind: "month" } & MonthTask) | ({ kind: "approve" } & MonthTask) | { kind: "remind" };
+
+export interface ServerDeps {
+  db: Db;
+  webhookSecret: string;
+  handleUpdate: (update: TgUpdate) => Promise<void>;
+  /** True when the bearer token is a Google OIDC token for our task caller (checked by the injected verifier). */
+  verifyTaskToken: (token: string) => Promise<boolean>;
+  tasks: { month: (t: MonthTask) => Promise<void>; approve: (t: MonthTask) => Promise<void>; remind: () => Promise<void> };
+  log?: (event: string, data: Record<string, unknown>) => void;
+}
+
+export const MAX_BODY_BYTES = 1024 * 1024;
+const reply = (status: number, body = ""): ServerResponse => ({ status, body });
+
+function sameSecret(given: string | undefined, expected: string): boolean {
+  if (!given || !expected) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function monthTask(body: string): MonthTask | null {
+  try {
+    const p = JSON.parse(body) as { month?: unknown; chatId?: unknown };
+    if (typeof p.month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(p.month)) return null;
+    if (typeof p.chatId !== "number" || !Number.isSafeInteger(p.chatId)) return null;
+    return { month: p.month, chatId: p.chatId };
+  } catch { return null; }
+}
+
+export function createHandler(deps: ServerDeps): (req: ServerRequest) => Promise<ServerResponse> {
+  const log = deps.log ?? (() => {});
+
+  async function telegram(req: ServerRequest): Promise<ServerResponse> {
+    if (!sameSecret(req.headers["x-telegram-bot-api-secret-token"], deps.webhookSecret)) {
+      log("webhook.bad_secret", {});
+      return reply(401);
+    }
+    let update: TgUpdate;
+    try { update = JSON.parse(req.body) as TgUpdate; } catch { return reply(400); }
+    if (!Number.isSafeInteger(update?.update_id)) return reply(400);
+    // Telegram re-sends an update it saw no quick answer for; the first one in wins, a repeat is dropped.
+    const fresh = await deps.db.execute({ sql: "INSERT OR IGNORE INTO tg_updates (update_id) VALUES (?)", args: [update.update_id] });
+    if (fresh.rowsAffected === 0) { log("webhook.repeat", { update_id: update.update_id }); return reply(200); }
+    await deps.db.execute("DELETE FROM tg_updates WHERE received_at < datetime('now', '-7 days')");
+    try { await deps.handleUpdate(update); }
+    catch (error) { log("chat.handler_error", { message: error instanceof Error ? error.message : String(error) }); }
+    // Always 200 once accepted: a failure is logged and told to the owner by the chat, never retried by Telegram.
+    return reply(200);
+  }
+
+  async function task(name: string, req: ServerRequest): Promise<ServerResponse> {
+    const token = /^Bearer (.+)$/.exec(req.headers["authorization"] ?? "")?.[1];
+    if (!token || !(await deps.verifyTaskToken(token).catch(() => false))) {
+      log("task.unauthorized", { name });
+      return reply(401);
+    }
+    if (name === "remind") { await deps.tasks.remind(); return reply(200); }
+    const t = monthTask(req.body);
+    if (!t) return reply(400);
+    if (name === "month") await deps.tasks.month(t);
+    else await deps.tasks.approve(t);
+    return reply(200);
+  }
+
+  return async (req) => {
+    if (req.method === "POST" && req.path === "/telegram") return telegram(req);
+    const name = req.method === "POST" ? /^\/tasks\/(month|approve|remind)$/.exec(req.path)?.[1] : undefined;
+    if (name) return task(name, req);
+    return reply(404);
+  };
+}
+
+/** What a task does: the shared month actions, with the reply sent to the chat that asked. */
+export function taskRunners(
+  actions: { run: (month: string, chatId: number) => Promise<string>; approve: (month: string) => Promise<string>; remind: (owner: number | undefined) => Promise<unknown> },
+  tg: TelegramApi,
+  ownerChat: number | undefined,
+): ServerDeps["tasks"] {
+  return {
+    month: async ({ month, chatId }) => { await tg.sendMessage(chatId, await actions.run(month, chatId)); },
+    approve: async ({ month, chatId }) => { await tg.sendMessage(chatId, await actions.approve(month)); },
+    remind: async () => { await actions.remind(ownerChat); },
+  };
+}
+
+/** In the cloud ▶ and ✓ only queue the work and answer at once (D4); the task's reply comes as a new message. */
+export function queuedMonthHooks(enqueue: (task: Task) => Promise<void>) {
+  return {
+    onRunMonth: async (month: string, chatId: number) => { await enqueue({ kind: "month", month, chatId }); return "הריצה התחילה ברקע, ההודעות יגיעו כאן."; },
+    onApproveMonth: async (month: string, chatId: number) => { await enqueue({ kind: "approve", month, chatId }); return "מאשר ומחליף… התשובה תגיע כאן."; },
+  };
+}
+
+/** The node:http wrapper Cloud Run talks to. Bodies over 1 MB get 413; a crash inside gets 500. */
+export function serve(handler: (req: ServerRequest) => Promise<ServerResponse>, port: number, log: (event: string, data: Record<string, unknown>) => void = () => {}): Server {
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let tooBig = false;
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > MAX_BODY_BYTES) {
+        // Answer at once and drop the rest of the body.
+        if (!tooBig) { tooBig = true; chunks.length = 0; res.writeHead(413, { connection: "close" }).end(); }
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on("end", () => {
+      if (tooBig) return;
+      const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
+      const path = (req.url ?? "/").split("?")[0]!;
+      handler({ method: req.method ?? "GET", path, headers, body: Buffer.concat(chunks).toString("utf8") })
+        .then((r) => res.writeHead(r.status, { "content-type": "text/plain; charset=utf-8" }).end(r.body))
+        .catch((error: unknown) => {
+          log("server.error", { path, message: error instanceof Error ? error.message : String(error) });
+          if (!res.headersSent) res.writeHead(500).end();
+        });
+    });
+  });
+  return server.listen(port);
+}

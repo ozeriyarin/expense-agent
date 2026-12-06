@@ -41,7 +41,7 @@ export interface ChatDeps {
   /** Past months as the owner's workbook has them (chat/ledger). Missing: past months come from the DB only. */
   ledger?: Ledger;
   /** ✓ on a month's review copy (monthly flow): replaces the workbook and returns the reply text. */
-  onApproveMonth?: (month: string) => Promise<string>;
+  onApproveMonth?: (month: string, chatId: number) => Promise<string>;
   /** Exports sent in the chat are saved under `<month>/` in this store (milestone 6). Missing: files are refused. */
   exports?: Store;
   /** ▶ after the uploads: runs the month (import, questions, gate, review copy) and returns the reply text. */
@@ -450,7 +450,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     }
     if (op === "M") {
       if (b !== "ok") { await deps.tg.editMessage(chatId, msgId, "לא הוחלף. אפשר להריץ שוב את החודש אחרי תיקון."); return; }
-      const reply = deps.onApproveMonth ? await deps.onApproveMonth(String(a)) : "אישור חודש לא מחובר בבוט הזה.";
+      const reply = deps.onApproveMonth ? await deps.onApproveMonth(String(a), chatId) : "אישור חודש לא מחובר בבוט הזה.";
       await deps.tg.editMessage(chatId, msgId, reply);
       return;
     }
