@@ -35,7 +35,7 @@ class ChatBrain implements Provider {
   }
 }
 
-async function setup(intents: Record<string, Partial<Intent>>, reject: string[] = [], ledger: Ledger = new Map()) {
+async function setup(intents: Record<string, Partial<Intent>>, reject: string[] = [], ledger: Ledger = new Map(), refreshLedger?: () => Promise<unknown>) {
   const db = await openDb(":memory:");
   const brain = new ChatBrain(intents, reject);
   const rung = { provider: "fake" as const, model: "fake-cheap", maxRetries: 0, timeoutMs: 1000, backoffMs: 1 };
@@ -45,7 +45,7 @@ async function setup(intents: Record<string, Partial<Intent>>, reject: string[] 
   const approved: string[] = [];
   const runs: string[] = [];
   const exports = new MemoryStore();
-  const chat = createChat({ db, core, tg, taxonomy, cached: "ref", allowed: new Map([[OWNER, "owner"]]), today: () => "2026-11-20", ledger,
+  const chat = createChat({ db, core, tg, taxonomy, cached: "ref", allowed: new Map([[OWNER, "owner"]]), today: () => "2026-11-20", ledger, refreshLedger,
     onApproveMonth: async (month) => { approved.push(month); return `${month} closed`; },
     exports, onRunMonth: async (month) => { runs.push(month); return `${month} ran`; } });
   let n = 0;
@@ -435,6 +435,15 @@ describe("past months from the workbook", () => {
     const { tg, say } = await setup({ "מאזן ינואר": { intent: "balance_query", from: "2026-01-01", to: "2026-01-31" } }, [], ledger);
     await say("מאזן ינואר");
     expect(tg.sent[0]!.text).toMatch(/מאזן: 8,650 ₪\nהכנסות 10,000 ₪ · חסכונות 1,000 ₪ · הוצאות 350 ₪/);
+  });
+
+  it("checks the workbook for changes before answering from it (spec v6 D8)", async () => {
+    const live: Ledger = new Map();
+    // The refresh fills the ledger, as the cache does after the owner edited the sheet.
+    const refresh = async () => { for (const [k, v] of ledger) live.set(k, v); };
+    const { tg, say } = await setup({ "מאזן ינואר": { intent: "balance_query", from: "2026-01-01", to: "2026-01-31" } }, [], live, refresh);
+    await say("מאזן ינואר");
+    expect(tg.sent[0]!.text).toMatch(/מאזן: 8,650 ₪/);
   });
 
   it("savings are the savings block only, with a line per month", async () => {

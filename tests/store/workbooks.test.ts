@@ -1,0 +1,87 @@
+import * as XLSX from "xlsx";
+import { describe, expect, it } from "vitest";
+import { MemoryStore, type Store } from "../../src/store/index.js";
+import { WorkbookCache, yearOf } from "../../src/store/workbooks.js";
+import type { ExtraLabel } from "../../src/db/extra-labels.js";
+
+// Synthetic only: invented labels and amounts. L/N rows 33-47 are the supermarket block, P/R the leisure block.
+const SUPER = "סופר, מזון ופארם";
+const FUN = "פנאי ובילויים";
+
+function book(months: Record<string, [string, string, number][]>): Uint8Array {
+  const wb = XLSX.utils.book_new();
+  for (const [name, cells] of Object.entries(months)) {
+    const ws: XLSX.WorkSheet = { "!ref": "A1:Z50" };
+    for (const [labelRef, valueRef, value] of cells) {
+      ws[labelRef] = { t: "s", v: labelRef.startsWith("L") ? "קניות בסופר" : "בתי קפה" };
+      ws[valueRef] = { t: "n", v: value };
+    }
+    XLSX.utils.book_append_sheet(wb, ws, name);
+  }
+  return new Uint8Array(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+}
+
+/** Counts reads and eTag checks, so the tests see when a book is downloaded again. */
+function counting(inner: MemoryStore) {
+  const n = { reads: 0, tags: 0 };
+  const store: Store = { ...inner, read: async (k) => { n.reads++; return inner.read(k); }, eTag: async (k) => { n.tags++; return inner.eTag(k); },
+    write: (k, b) => inner.write(k, b), list: (p) => inner.list(p), copy: (a, b) => inner.copy(a, b), exists: (k) => inner.exists(k), where: (k) => inner.where(k) };
+  return { store, n };
+}
+
+async function setup(extra: ExtraLabel[] = []) {
+  const mem = new MemoryStore();
+  await mem.write("books 2026.xlsx", book({ "מאי": [["L33", "N33", 120]], "יוני": [["P33", "R33", 45]] }));
+  await mem.write("snapshot.xlsx", book({ "מאי": [["P34", "R34", 7]] }));
+  const { store, n } = counting(mem);
+  const cache = new WorkbookCache({
+    books: [{ store, key: "books 2026.xlsx" }, { store, key: "snapshot.xlsx" }],
+    aliases: async () => new Map(),
+    extraLabels: async () => extra,
+  });
+  await cache.load();
+  return { mem, cache, n };
+}
+
+describe("WorkbookCache (spec v6 D8)", () => {
+  it("reads the year from the file name", () => {
+    expect(yearOf("dir/הוצאות והכנסות 2026.xlsx")).toBe("2026");
+    expect(yearOf("snapshot.xlsx")).toBeNull();
+  });
+
+  it("loads month totals from dated books and labels from every book, ➕ labels merged in", async () => {
+    const { cache } = await setup([{ category: FUN, label: "סדנאות", month: "2026-12", createdBy: "owner" }]);
+    expect([...cache.ledger.keys()].sort()).toEqual(["2026-05", "2026-06"]);
+    expect(cache.ledger.get("2026-05")).toEqual({ [SUPER]: { "קניות בסופר": 120 } });
+    expect(cache.skipped).toEqual(["snapshot.xlsx"]);
+    expect(cache.taxonomy[SUPER]).toContain("קניות בסופר");
+    expect(cache.taxonomy[FUN]).toEqual(expect.arrayContaining(["בתי קפה", "סדנאות"]));
+  });
+
+  it("refresh only checks eTags while nothing changed", async () => {
+    const { cache, n } = await setup();
+    const reads = n.reads;
+    expect(await cache.refresh()).toBe(false);
+    expect(n.reads).toBe(reads);
+    expect(n.tags).toBe(4);
+  });
+
+  it("re-reads after the owner edits a book, updating the same objects in place", async () => {
+    const { cache, mem } = await setup();
+    const { ledger, taxonomy } = cache;
+    await mem.write("books 2026.xlsx", book({ "מאי": [["L33", "N33", 150]], "יולי": [["P33", "R33", 30]] }));
+    expect(await cache.refresh()).toBe(true);
+    expect(ledger).toBe(cache.ledger);
+    expect(taxonomy).toBe(cache.taxonomy);
+    expect([...ledger.keys()].sort()).toEqual(["2026-05", "2026-07"]);
+    expect(ledger.get("2026-05")![SUPER]!["קניות בסופר"]).toBe(150);
+  });
+
+  it("a failed check or read keeps what is in memory", async () => {
+    const { cache, mem } = await setup();
+    await mem.write("books 2026.xlsx", new Uint8Array([1, 2, 3]));
+    mem.read = async () => { throw new Error("offline"); };
+    expect(await cache.refresh()).toBe(false);
+    expect(cache.ledger.get("2026-05")).toEqual({ [SUPER]: { "קניות בסופר": 120 } });
+  });
+});

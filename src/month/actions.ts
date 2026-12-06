@@ -25,6 +25,8 @@ export interface MonthActionDeps {
   log: (event: string, data: Record<string, unknown>) => void;
   /** After ✓: reload whatever the caller keeps from the workbook (the months the bot answers from). */
   afterApprove?: () => void | Promise<void>;
+  /** Before ▶: re-read the workbooks if they changed, so the run sees labels edited in Excel (spec v6 D8). */
+  beforeRun?: () => Promise<unknown>;
 }
 
 /** Excel on the PC (EBUSY/EPERM) and OneDrive (the Graph store maps 423 Locked to EBUSY) both mean "the file is open". */
@@ -36,6 +38,7 @@ export function monthActions(deps: MonthActionDeps) {
     /** Runs or continues the month, talking to the chat that tapped ▶; returns the closing reply. */
     async run(month: string, chatId: number): Promise<string> {
       try {
+        await deps.beforeRun?.();
         const result = await runMonth(month, {
           db, exports: deps.exports, books: deps.books, workbook: deps.workbook, taxonomy: deps.taxonomy,
           examples: examplesFrom(await loadEvalSet(db)), core: deps.core,

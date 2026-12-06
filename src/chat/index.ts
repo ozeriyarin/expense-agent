@@ -40,6 +40,8 @@ export interface ChatDeps {
   today: () => string;
   /** Past months as the owner's workbook has them (chat/ledger). Missing: past months come from the DB only. */
   ledger?: Ledger;
+  /** Called before an answer that reads the ledger: re-reads the workbook if it changed (spec v6 D8). */
+  refreshLedger?: () => Promise<unknown>;
   /** ✓ on a month's review copy (monthly flow): replaces the workbook and returns the reply text. */
   onApproveMonth?: (month: string, chatId: number) => Promise<string>;
   /** Exports sent in the chat are saved under `<month>/` in this store (milestone 6). Missing: files are refused. */
@@ -222,6 +224,7 @@ export function createChat(deps: ChatDeps) {
       return;
     }
 
+    await deps.refreshLedger?.();
     const p = await periodTotals(deps.db, deps.ledger ?? new Map(), it.from, it.to, deps.today());
     if (p.perMonth.size === 0) { await deps.tg.sendMessage(chatId, `${head}: אין עדיין נתונים לתקופה הזאת.`); return; }
 

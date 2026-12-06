@@ -1,10 +1,14 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import * as XLSX from "xlsx";
 import { parseCsv } from "../categorize/rules.js";
-import { sheetTotals, type Ledger } from "../chat/ledger.js";
 import { parseAliases, taxonomyFromSheets, type Aliases, type Taxonomy } from "../categorize/taxonomy.js";
+import { createCore, type Core } from "../core/index.js";
+import type { Provider, ProviderName } from "../core/types.js";
+import type { Db } from "../db/client.js";
+import { callLogger, monthSpendSync } from "../db/spend.js";
 import { HEBREW_MONTHS, snapshotOf } from "../eval/truth.js";
+import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
 
 /** Shared setup for the CLIs: env, workbooks, aliases and the taxonomy. */
 export function need(name: string): string {
@@ -24,24 +28,32 @@ export function readAliasFile(dataDir: string): Aliases {
   return existsSync(file) ? parseAliases(parseCsv(readFileSync(file, "utf8"))) : new Map();
 }
 
+/** TELEGRAM_ALLOWED_USERS "id:name,id:name" → id → name; the first id is the owner. */
+export function allowedUsers(): Map<number, string> {
+  return new Map(
+    (process.env["TELEGRAM_ALLOWED_USERS"] ?? "")
+      .split(",")
+      .map((p) => p.trim().split(":"))
+      .filter((p) => p.length === 2 && /^\d+$/.test(p[0]!))
+      .map(([id, name]) => [Number(id), name!] as const),
+  );
+}
+
 /**
- * Filled months of every workbook in TAXONOMY_WORKBOOKS (or WORKBOOK_PATH). A book's year is the first 20xx in its
- * file name ("הוצאות והכנסות 2026.xlsx", "sheet-2025-snapshot-..."); a book without one is skipped and reported.
+ * The model core for the bot and the cloud service. The cap is per calendar month (spec v6 D9): every call is logged
+ * in call_log and the month's total is read back before each call, so a restart or another process cannot reset it.
  */
-export function loadLedger(aliases: Aliases): { ledger: Ledger; skipped: string[] } {
-  const books = (process.env["TAXONOMY_WORKBOOKS"] || need("WORKBOOK_PATH")).split(";").filter(Boolean);
-  const ledger: Ledger = new Map();
-  const skipped: string[] = [];
-  for (const path of books) {
-    const year = basename(path).match(/20\d\d/)?.[0];
-    if (!year) { skipped.push(basename(path)); continue; }
-    const wb = readBook(path);
-    HEBREW_MONTHS.forEach((name, i) => {
-      const t = wb.Sheets[name] ? sheetTotals(snapshotOf(wb.Sheets[name]), aliases) : null;
-      if (t) ledger.set(`${year}-${String(i + 1).padStart(2, "0")}`, t);
-    });
-  }
-  return { ledger, skipped };
+export async function appCore(db: Db): Promise<Core> {
+  const providers: Partial<Record<ProviderName, Provider>> = { anthropic: new AnthropicProvider() };
+  if (process.env["GEMINI_API_KEY"]) providers.gemini = new GeminiProvider();
+  const core = createCore({
+    providers,
+    budget: { softUsd: Number(process.env["BUDGET_SOFT_USD"] ?? 2), hardUsd: Number(process.env["BUDGET_HARD_USD"] ?? 3) },
+    log: callLogger(db),
+    syncSpend: monthSpendSync(db),
+  });
+  core.budget.syncTo(await monthSpendSync(db)());
+  return core;
 }
 
 /** Labels the owner used in every month sheet of TAXONOMY_WORKBOOKS (or WORKBOOK_PATH), aliases applied. */
