@@ -34,12 +34,26 @@ const INCOME = "הכנסות";
 
 export interface Sibling { questionId: number; txnId: number; date: string; amount: number }
 
+/**
+ * The name a learned rule and a question group use (decision 2026-12-06): foreign charges read "TOWN ~OPERATOR"
+ * ("ELEFSINA ~OLYMPIA ODOS SA"), so the part after "~" is the merchant and every town of it matches; other names stay whole.
+ */
+export function ruleNameOf(merchant: string): string {
+  const at = merchant.indexOf("~");
+  const after = at >= 0 ? merchant.slice(at + 1).trim() : "";
+  // A short name ("AMORE") would match unrelated shops anywhere, so it keeps its town.
+  return after.length >= MIN_NAME ? after : merchant;
+}
+const MIN_NAME = 6;
+const nameSql = (t: string) => `CASE WHEN instr(${t}.merchant, '~') > 0 AND length(trim(substr(${t}.merchant, instr(${t}.merchant, '~') + 1))) >= ${MIN_NAME}
+  THEN trim(substr(${t}.merchant, instr(${t}.merchant, '~') + 1)) ELSE ${t}.merchant END`;
+
 /** The open category questions one answer covers: this one plus the same merchant's, in the same direction. */
 export async function questionGroup(db: Db, id: number): Promise<Sibling[]> {
   const r = await db.execute({
     sql: `SELECT q2.id, t2.id AS txn_id, t2.date, t2.amount FROM questions q JOIN transactions t ON t.id = q.txn_id
           JOIN transactions t2 ON (t2.id = t.id OR (t.kind NOT IN ${PER_ROW_KINDS} AND t2.kind NOT IN ${PER_ROW_KINDS}
-            AND t2.merchant = t.merchant AND (t2.amount > 0) = (t.amount > 0)))
+            AND ${nameSql("t2")} = ${nameSql("t")} AND (t2.amount > 0) = (t.amount > 0)))
           JOIN questions q2 ON q2.txn_id = t2.id AND q2.type = 'category' AND q2.answer IS NULL
           WHERE q.id = ? AND q.type = 'category' ORDER BY t2.date, q2.id`,
     args: [id],
@@ -63,7 +77,7 @@ async function fileGroup(db: Db, id: number, category: string, subcategory: stri
   const row = t.rows[0]!;
   const coversDirection = (Number(row["amount"]) > 0) !== (category === INCOME);
   if (Number(row["grouped"]) === 1 && coversDirection) {
-    await addRule(db, { pattern: String(row["merchant"]), amount: null, txnHash: null, category, subcategory, note: "answered question" }, note ?? "owner");
+    await addRule(db, { pattern: ruleNameOf(String(row["merchant"])), amount: null, txnHash: null, category, subcategory, note: "answered question" }, note ?? "owner");
   }
 }
 
@@ -100,7 +114,7 @@ export async function undoAnswer(db: Db, id: number): Promise<"undone" | "not_an
   const [category, subcategory] = answer.split(" / ");
   await db.execute({
     sql: "UPDATE rules SET active = 0 WHERE pattern = ? AND amount IS NULL AND txn_hash IS NULL AND category = ? AND subcategory = ? AND note = 'answered question' AND active = 1",
-    args: [String(row["merchant"]), category ?? "", subcategory ?? ""],
+    args: [ruleNameOf(String(row["merchant"])), category ?? "", subcategory ?? ""],
   });
   return "undone";
 }

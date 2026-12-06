@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { questionMessages } from "../../src/chat/questions.js";
 import { openDb } from "../../src/db/client.js";
-import { answerQuestion, answerWithLabel, listOpenQuestions, undoAnswer } from "../../src/db/questions.js";
+import { answerQuestion, answerWithLabel, listOpenQuestions, ruleNameOf, undoAnswer } from "../../src/db/questions.js";
+import { matchRule } from "../../src/categorize/rules.js";
 import { loadRules } from "../../src/db/rules.js";
 
 // Synthetic only: invented merchants, amounts and labels.
@@ -40,6 +41,23 @@ describe("one question per merchant", () => {
     expect(await rows()).toEqual([["a1", "מכולת", "owner"], ["a2", "מכולת", "owner"], ["b1", null, null]]);
     expect(await listOpenQuestions(db)).toHaveLength(1);
     expect(await loadRules(db)).toEqual([expect.objectContaining({ pattern: "מכולת בדיונית", amount: null, subcategory: "מכולת", createdBy: "telegram:owner" })]);
+  });
+
+  it("foreign 'TOWN ~OPERATOR' names group and learn on the operator, so every town is filed next time", async () => {
+    const { db, ask, rows } = await setup();
+    await ask("g1", "TOWN A ~SYNTH ROAD SA", "2026-07-03", 2.5);
+    await ask("g2", "TOWN B ~SYNTH ROAD SA", "2026-07-04", 3);
+    expect(await questionMessages(db)).toHaveLength(1);
+    const [first] = await listOpenQuestions(db);
+    await answerQuestion(db, first!.id, `${SUPER} / מכולת`, "telegram:owner");
+    expect(await rows()).toEqual([["g1", "מכולת", "owner"], ["g2", "מכולת", "owner"]]);
+    const rules = await loadRules(db);
+    expect(rules).toEqual([expect.objectContaining({ pattern: "SYNTH ROAD SA" })]);
+    expect(matchRule(rules, { merchant: "TOWN C ~SYNTH ROAD SA", amount: 4, txnHash: "x" })?.subcategory).toBe("מכולת");
+    expect(ruleNameOf("מכולת בדיונית")).toBe("מכולת בדיונית");
+    expect(ruleNameOf("TOWN ~SHOP")).toBe("TOWN ~SHOP"); // too short to stand alone
+    expect(await undoAnswer(db, first!.id)).toBe("undone");
+    expect(await loadRules(db)).toEqual([]); // undo finds the operator rule too
   });
 
   it("the label menus (אחר) file the group too", async () => {
