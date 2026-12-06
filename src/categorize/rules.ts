@@ -82,12 +82,36 @@ export interface RuleTarget {
   txnHash: string;
 }
 
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+/** Patterns this short must end where a word ends; longer ones are specific enough, and bank exports cut names mid-word. */
+const SHORT_PATTERN = 6;
+
+/** Like normLabel but keeps one space where words part (spaces, dashes, dots), so a match can see where a word ends. */
+export function matchKey(s: string): string {
+  return s.toLowerCase().replace(/['"״׳”]/g, "").replace(/[\s\-–_.]+/g, " ").trim();
+}
+
+/**
+ * The pattern appears in the merchant name (spaces and punctuation ignored, as before), and a short pattern must also
+ * end where a word ends (decision 2026-12-06): "מכבי" matches "בית מרקחת מכבי" and "במכבי" but not "מודיעין-מכבים",
+ * and "שיק" no longer matches "השיקמה" or "שיקים".
+ */
+export function patternMatches(merchant: string, pattern: string): boolean {
+  if (!normLabel(merchant).includes(normLabel(pattern))) return false;
+  if (normLabel(pattern).length > SHORT_PATTERN) return true;
+  const [m, p] = [matchKey(merchant), matchKey(pattern)];
+  for (let at = m.indexOf(p); at >= 0; at = m.indexOf(p, at + 1)) {
+    const next = m[at + p.length];
+    if (next === undefined || !WORD_CHAR.test(next) || !WORD_CHAR.test(p.at(-1) ?? "")) return true;
+  }
+  return false;
+}
+
 /** Most specific rule wins: transaction, then merchant + amount, then the longest matching merchant pattern of the same direction. */
 export function matchRule(rules: readonly Rule[], t: RuleTarget): Rule | null {
   const byTxn = rules.find((r) => r.txnHash !== null && r.txnHash === t.txnHash);
   if (byTxn) return byTxn;
-  const merchant = normLabel(t.merchant);
-  const hits = rules.filter((r) => r.txnHash === null && r.pattern !== "" && merchant.includes(normLabel(r.pattern)));
+  const hits = rules.filter((r) => r.txnHash === null && r.pattern !== "" && patternMatches(t.merchant, r.pattern));
   // A merchant rule without an amount covers one direction only (decision 2026-12-03): income rules take money in,
   // every other rule takes money out. Money in from an expense merchant (a refund, a reimbursement) goes to the model.
   const sameDirection = (r: Rule) => r.amount !== null || r.category === "" || (r.category === INCOME ? t.amount < 0 : t.amount > 0);

@@ -66,6 +66,15 @@ describe("merchant map", () => {
     expect(matchRule(rules, { merchant: "חנות אחרת", amount: 1, txnHash: "x" })).toBeNull();
   });
 
+  it("a pattern matches only where a word ends: a longer word is a different merchant", () => {
+    const short: Rule[] = [{ pattern: "קופה", amount: null, txnHash: null, category: "ביטוח ובריאות", subcategory: "קופה", note: "" }];
+    expect(matchRule(short, { merchant: "קופה", amount: 5, txnHash: "x" })).not.toBeNull();
+    expect(matchRule(short, { merchant: "בית מרקחת קופה מרכז", amount: 5, txnHash: "x" })).not.toBeNull();
+    expect(matchRule(short, { merchant: "בקופה", amount: 5, txnHash: "x" })).not.toBeNull(); // a Hebrew prefix still matches
+    expect(matchRule(short, { merchant: "עיר-קופהים", amount: 5, txnHash: "x" })).toBeNull();
+    expect(matchRule(short, { merchant: "קופהים וגם קופה", amount: 5, txnHash: "x" })).not.toBeNull(); // a later whole word counts
+  });
+
   it("applies a merchant rule without an amount only in its own direction", () => {
     const both: Rule[] = [...rules, { pattern: "מעסיק בדיוני", amount: null, txnHash: null, category: "הכנסות", subcategory: "משכורת", note: "" }];
     expect(matchRule(both, { merchant: "סופר בדיוני", amount: -30, txnHash: "x" })).toBeNull();
