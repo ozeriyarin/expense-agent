@@ -1,5 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, join } from "node:path";
+import { posix } from "node:path";
 import * as XLSX from "xlsx";
 import { categorize, type Taxonomy } from "../categorize/index.js";
 import type { Example } from "../categorize/prompt.js";
@@ -8,10 +7,11 @@ import type { Core } from "../core/index.js";
 import type { Db } from "../db/client.js";
 import { loadUncategorized, saveCategorized, saveCategoryQuestions } from "../db/categorize.js";
 import { mergeChatInto } from "../db/questions.js";
-import { importFiles } from "../db/import.js";
+import { importFiles, type ExportFile } from "../db/import.js";
 import { loadRules } from "../db/rules.js";
 import type { DedupedTransaction } from "../dedup/index.js";
 import { writeMonth } from "../eval/dataset.js";
+import type { Store } from "../store/index.js";
 import { HEBREW_MONTHS, sheetNameOf, snapshotOf, type TruthRow } from "../eval/truth.js";
 import { FREE, normLabel, planMonth, type Line, type Placement } from "../export/month-sheet.js";
 import { editWorkbookCells, type CellEdit } from "../export/xlsx-cells.js";
@@ -24,9 +24,12 @@ export type Stage = "import" | "categorize" | "questions" | "slots" | "gate" | "
 
 export interface MonthDeps {
   db: Db;
-  /** EXPENSE_DATA_DIR: exports/, backups/ */
-  dataDir: string;
-  workbookPath: string;
+  /** Uploaded exports, `<month>/<file>.xlsx` (EXPENSE_DATA_DIR/exports on the PC, the GCS bucket in the cloud). */
+  exports: Store;
+  /** Where the workbook and its review copies live (its folder on the PC, the OneDrive app folder in the cloud). */
+  books: Store;
+  /** The workbook's key in `books`. */
+  workbook: string;
   taxonomy: Taxonomy;
   examples: readonly Example[];
   /** Needed only when the month has rows without a category. */
@@ -34,7 +37,8 @@ export interface MonthDeps {
   /** Sends the questions and the approval message; without it the run says what to do instead. */
   notify?: {
     questions: (txnIds: number[]) => Promise<number>;
-    approval: (month: string, text: string) => Promise<void>;
+    /** The review copy rides along so the owner can open it on the phone. */
+    approval: (month: string, text: string, review: ExportFile) => Promise<void>;
     /** Full-block questions (month_slots ids); returns how many were sent. */
     slots?: (slotIds: number[]) => Promise<number>;
   };
@@ -190,13 +194,9 @@ export async function fileFromHistory(db: Db, month: string, examples: readonly 
   return filed;
 }
 
-export function listExports(root: string): string[] {
-  if (!existsSync(root)) return [];
-  return readdirSync(root).flatMap((name) => {
-    const p = join(root, name);
-    if (statSync(p).isDirectory()) return listExports(p);
-    return extname(name).toLowerCase() === ".xlsx" && !name.startsWith("_") ? [p] : [];
-  });
+/** Every export in the store: `.xlsx` files whose name does not start with `_`. */
+export async function listExports(exports: Store): Promise<string[]> {
+  return (await exports.list()).filter((k) => posix.extname(k).toLowerCase() === ".xlsx" && !posix.basename(k).startsWith("_"));
 }
 
 async function getRun(db: Db, month: string) {
@@ -232,9 +232,12 @@ export async function explainCheck(db: Db, month: string, checkId: string): Prom
 const money = (n: number) => `${n.toLocaleString("he-IL", { maximumFractionDigits: 2 })} ₪`;
 export const monthName = (month: string) => `${HEBREW_MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
 
-export function reviewPathOf(workbookPath: string, month: string): string {
-  const ext = extname(workbookPath);
-  return join(dirname(workbookPath), `${basename(workbookPath, ext)} - ${HEBREW_MONTHS[Number(month.slice(5, 7)) - 1]} לבדיקה${ext}`);
+/** The review copy's key, next to the workbook: `<name> - <month> לבדיקה.xlsx`. */
+export function reviewKeyOf(workbook: string, month: string): string {
+  const ext = posix.extname(workbook);
+  const dir = posix.dirname(workbook);
+  const name = `${posix.basename(workbook, ext)} - ${HEBREW_MONTHS[Number(month.slice(5, 7)) - 1]} לבדיקה${ext}`;
+  return dir === "." ? name : `${dir}/${name}`;
 }
 
 export function approvalText(month: string, lines: readonly Line[], placements: readonly Placement[], newMerchants: readonly string[]): string {
@@ -263,7 +266,8 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   if (run?.stage === "done") return { stage: "done", message: `${monthName(month)} is already closed.` };
 
   // 1. Import every export; overlaps and re-imports count once.
-  const files = listExports(join(deps.dataDir, "exports"));
+  const files: ExportFile[] = [];
+  for (const key of await listExports(deps.exports)) files.push({ name: key, bytes: await deps.exports.read(key) });
   const imported = await importFiles(db, files);
   log(`import: ${files.length} files, ${imported.inserted} new rows, ${imported.alreadyPresent} already present, ${imported.stats.overlaps} overlapping lines counted once`);
   await setStage(db, month, "import");
@@ -302,7 +306,7 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   }
 
   // 5. Plan the sheet and run the gate on the month's rows and the files that hold them.
-  const book = readFileSync(deps.workbookPath);
+  const book = Buffer.from(await deps.books.read(deps.workbook));
   const wb = XLSX.read(book, { type: "buffer", cellFormula: true });
   const sheetName = sheetNameOf(month);
   const ws = wb.Sheets[sheetName];
@@ -319,7 +323,7 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
     const list = needs.map((n) => `  ${n.category}: no empty row for ${n.subcategory} (options: ${n.options.join(", ")})`).join("\n");
     return { stage: "slots", message: `${needs.length} full-block questions${sent ? " sent to Telegram" : ""}. Answer them, then run again.\n${list}` };
   }
-  const parsed: ParseResult[] = files.map((f) => parseExport(readFileSync(f))).filter((p) => p.transactions.some((t) => monthOf(t) === month));
+  const parsed: ParseResult[] = files.map((f) => parseExport(f.bytes)).filter((p) => p.transactions.some((t) => monthOf(t) === month));
   const outcomes = new Map<DedupedTransaction, Outcome>();
   for (const r of rows) { const o = outcomeOf(r); if (o) outcomes.set(r, o); }
   const gate = runGate({ month, files: parsed, rows, outcomes, placements, explained: run?.explained ?? [] });
@@ -329,14 +333,15 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   }
 
   // 6. The review copy, next to the original, which stays untouched.
-  const reviewPath = reviewPathOf(deps.workbookPath, month);
-  writeFileSync(reviewPath, editWorkbookCells(book, sheetName, edits));
+  const reviewPath = reviewKeyOf(deps.workbook, month);
+  const review = editWorkbookCells(book, sheetName, edits);
+  await deps.books.write(reviewPath, review);
   const summary = await db.execute({ sql: "SELECT summary FROM month_runs WHERE month = ?", args: [month] });
   const newMerchants = (JSON.parse(String(summary.rows[0]?.["summary"] ?? "{}")) as { newMerchants?: string[] }).newMerchants ?? [];
   const text = approvalText(month, lines, placements, newMerchants);
   await setStage(db, month, "review", { reviewPath, edits });
-  if (deps.notify) await deps.notify.approval(month, text);
-  return { stage: "review", message: `${text}\n\nreview copy: ${reviewPath}`, checks: gate.checks };
+  if (deps.notify) await deps.notify.approval(month, text, { name: posix.basename(reviewPath), bytes: review });
+  return { stage: "review", message: `${text}\n\nreview copy: ${deps.books.where(reviewPath)}`, checks: gate.checks };
 }
 
 /**
@@ -354,16 +359,24 @@ export async function truthOf(db: Db, month: string): Promise<TruthRow[]> {
  * ✓ in Telegram: back up the original, write this month's sheet into it, and add the month to the eval set when
  * `evalDir` is given. Refuses unless the run is at review.
  */
-export async function approveMonth(db: Db, month: string, workbookPath: string, backupsDir: string, today: string, evalDir?: string): Promise<string> {
+export interface ApproveDeps {
+  books: Store;
+  workbook: string;
+  /** Backups of the workbook before each approval (EXPENSE_DATA_DIR/backups on the PC, `backups/` beside it in the cloud). */
+  backups: Store;
+}
+
+export async function approveMonth(db: Db, month: string, deps: ApproveDeps, today: string, evalDir?: string): Promise<string> {
   const run = await getRun(db, month);
-  if (run?.stage !== "review" || !run.reviewPath || !existsSync(run.reviewPath)) return `${monthName(month)}: אין עותק לבדיקה שמחכה לאישור.`;
-  mkdirSync(backupsDir, { recursive: true });
-  const backup = join(backupsDir, `workbook-before-${month}-${today}.xlsx`);
-  copyFileSync(workbookPath, backup);
+  // Runs reviewed before the store kept an absolute path; such a key is refused by the store and counts as missing.
+  const hasReview = run?.reviewPath ? await deps.books.exists(run.reviewPath).catch(() => false) : false;
+  if (run?.stage !== "review" || !run.reviewPath || !hasReview) return `${monthName(month)}: אין עותק לבדיקה שמחכה לאישור.`;
+  const current = await deps.books.read(deps.workbook);
+  await deps.backups.write(`workbook-before-${month}-${today}.xlsx`, current);
   // Only this month's cells go into the workbook as it is now, so months approved in any order keep each other
   // (decision 2026-12-06). A run reviewed before the edits were kept falls back to the whole review copy.
-  if (run.edits) writeFileSync(workbookPath, editWorkbookCells(readFileSync(workbookPath), sheetNameOf(month), run.edits));
-  else copyFileSync(run.reviewPath, workbookPath);
+  if (run.edits) await deps.books.write(deps.workbook, editWorkbookCells(current, sheetNameOf(month), run.edits));
+  else await deps.books.copy(run.reviewPath, deps.workbook);
   if (evalDir) writeMonth(evalDir, month, await truthOf(db, month));
   await setStage(db, month, "done");
   return `${monthName(month)} נסגר ✓ הגיליון הוחלף, הגיבוי נשמר.`;

@@ -12,6 +12,7 @@ import { snapshotOf } from "../../src/eval/truth.js";
 import { editWorkbookCells } from "../../src/export/xlsx-cells.js";
 import { approvalText, approveMonth, explainCheck, fileFromHistory, mergeChatRows, monthOf, runMonth, type MonthDeps } from "../../src/month/index.js";
 import { rowsToXlsx } from "../../src/parsers/index.js";
+import { LocalStore } from "../../src/store/index.js";
 import { BrainProvider } from "../fixtures/brain-provider.js";
 import { isracardRows } from "../fixtures/synthetic-exports.js";
 
@@ -47,18 +48,23 @@ async function setup() {
   const rung = { provider: "fake" as const, model: "fake-cheap", maxRetries: 0, timeoutMs: 1000, backoffMs: 1 };
   const ladders = Object.fromEntries(["guard", "categorize", "escalate", "ask", "report", "chat"].map((s) => [s, [rung]])) as Record<Step, Ladder>;
   const db = await openDb(":memory:");
-  const sent = { questions: [] as number[][], approvals: [] as string[] };
+  const sent = { questions: [] as number[][], approvals: [] as string[], files: [] as string[] };
+  const books = new LocalStore(dir);
   const deps: MonthDeps = {
-    db, dataDir: dir, workbookPath, taxonomy, examples: [],
+    db, exports: new LocalStore(join(dir, "exports")), books, workbook: "book 2026.xlsx", taxonomy, examples: [],
     core: createCore({ providers: { fake: brain }, budget: { softUsd: 2, hardUsd: 3 }, ladders }),
-    notify: { questions: async (ids) => { sent.questions.push(ids); return ids.length; }, approval: async (_m, text) => { sent.approvals.push(text); } },
+    notify: {
+      questions: async (ids) => { sent.questions.push(ids); return ids.length; },
+      approval: async (_m, text, review) => { sent.approvals.push(text); sent.files.push(review.name); },
+    },
   };
-  return { dir, db, deps, sent, workbookPath };
+  const approve = { books, workbook: "book 2026.xlsx", backups: new LocalStore(join(dir, "backups")) };
+  return { dir, db, deps, sent, workbookPath, approve };
 }
 
 describe("monthly flow (spec v5-month)", () => {
   it("stops for questions, then the gate, then writes a review copy and replaces the workbook only on approval", async () => {
-    const { dir, db, deps, sent, workbookPath } = await setup();
+    const { dir, db, deps, sent, workbookPath, approve } = await setup();
     const original = readFileSync(workbookPath);
 
     const first = await runMonth("2026-10", deps);
@@ -78,6 +84,7 @@ describe("monthly flow (spec v5-month)", () => {
     const third = await runMonth("2026-10", deps);
     expect(third.stage).toBe("review");
     expect(sent.approvals[0]).toMatch(/אוקטובר 2026: עותק לבדיקה מוכן/);
+    expect(sent.files).toEqual(["book 2026 - אוקטובר לבדיקה.xlsx"]); // the copy goes to the phone with the message
     const review = join(dir, "book 2026 - אוקטובר לבדיקה.xlsx");
     expect(existsSync(review)).toBe(true);
     expect(readFileSync(workbookPath).equals(original)).toBe(true); // still untouched
@@ -88,7 +95,7 @@ describe("monthly flow (spec v5-month)", () => {
     // Another month is approved first: ✓ on October writes only October's cells and keeps September's.
     writeFileSync(workbookPath, editWorkbookCells(readFileSync(workbookPath), "ספטמבר", [{ ref: "A1", kind: "formula", formula: "77", cached: 77 }]));
     const beforeApproval = readFileSync(workbookPath);
-    expect(await approveMonth(db, "2026-10", workbookPath, join(dir, "backups"), "2026-11-01", join(dir, "eval"))).toMatch(/נסגר/);
+    expect(await approveMonth(db, "2026-10", approve, "2026-11-01", join(dir, "eval"))).toMatch(/נסגר/);
     const approved = XLSX.read(readFileSync(workbookPath), { type: "buffer", cellFormula: true });
     expect(snapshotOf(approved.Sheets["ספטמבר"]!)["A1"]?.value).toBe(77);
     expect(snapshotOf(approved.Sheets["אוקטובר"]!)).toEqual(snapshotOf(XLSX.read(readFileSync(review), { type: "buffer", cellFormula: true }).Sheets["אוקטובר"]!));
@@ -100,7 +107,7 @@ describe("monthly flow (spec v5-month)", () => {
     expect(truth.every((t) => t.month === "2026-10" && t.source !== "chat" && t.category !== "")).toBe(true);
     expect(truth).toContainEqual(expect.objectContaining({ category: CAR, subcategory: "סטרימינג" })); // the owner's answer
     expect((await runMonth("2026-10", deps)).stage).toBe("done");
-    expect(await approveMonth(db, "2026-10", workbookPath, join(dir, "backups"), "2026-11-01")).toMatch(/אין עותק/);
+    expect(await approveMonth(db, "2026-10", approve, "2026-11-01")).toMatch(/אין עותק/);
   });
 
   it("the approval message counts filled empty slots and lists only replaced labels", () => {

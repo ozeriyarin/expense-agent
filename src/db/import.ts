@@ -20,11 +20,18 @@ export function txnHash(t: DedupedTransaction, n: number): string {
   return sha([t.source, t.account, t.date, t.amount.toFixed(2), t.merchant.trim().toLowerCase(), t.reference ?? "", String(n)].join("|")).slice(0, 32);
 }
 
-/** Parses the files, dedups across all of them, and inserts what is new. Re-running on the same files inserts nothing. */
-export async function importFiles(db: Db, paths: string[]): Promise<ImportSummary> {
+/** An export already in memory (read from a store); `name` identifies it in logs and dedup. */
+export interface ExportFile { name: string; bytes: Uint8Array }
+
+/**
+ * Parses the files (paths on disk, or files read from a store), dedups across all of them, and inserts what is new.
+ * Re-running on the same files inserts nothing.
+ */
+export async function importFiles(db: Db, files: ReadonlyArray<string | ExportFile>): Promise<ImportSummary> {
   const parsed: Array<{ path: string; hash: string; result: ParseResult; skipped: boolean }> = [];
-  for (const path of paths) {
-    const buf = readFileSync(path);
+  for (const f of files) {
+    const path = typeof f === "string" ? f : f.name;
+    const buf = typeof f === "string" ? readFileSync(f) : Buffer.from(f.bytes);
     const hash = sha(buf);
     const existing = await db.execute({ sql: "SELECT id FROM imports WHERE file_hash = ?", args: [hash] });
     parsed.push({ path, hash, result: parseExport(buf), skipped: existing.rows.length > 0 });

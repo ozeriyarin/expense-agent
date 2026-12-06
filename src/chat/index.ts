@@ -10,6 +10,7 @@ import { answerSlot } from "../month/slots.js";
 import { addRule } from "../db/rules.js";
 import { rulesMenu } from "./rules-menu.js";
 import { monthName, previousMonth, saveUpload } from "../month/reminder.js";
+import type { Store } from "../store/index.js";
 import type { Buttons, TelegramApi, TgCallbackQuery, TgMessage, TgUpdate } from "../telegram/api.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
 import { balanceOf, INCOME, monthsBetween, periodTotals, SAVINGS, sum, type Ledger, type PeriodTotals, type Totals } from "./ledger.js";
@@ -40,8 +41,8 @@ export interface ChatDeps {
   ledger?: Ledger;
   /** ✓ on a month's review copy (monthly flow): replaces the workbook and returns the reply text. */
   onApproveMonth?: (month: string) => Promise<string>;
-  /** Exports sent in the chat are saved under <exportsRoot>/<month>/ (milestone 6). Missing: files are refused. */
-  exportsRoot?: string;
+  /** Exports sent in the chat are saved under `<month>/` in this store (milestone 6). Missing: files are refused. */
+  exports?: Store;
   /** ▶ after the uploads: runs the month (import, questions, gate, review copy) and returns the reply text. */
   onRunMonth?: (month: string, chatId: number) => Promise<string>;
   log?: (event: string, data: Record<string, unknown>) => void;
@@ -257,9 +258,9 @@ export function createChat(deps: ChatDeps) {
 
   /** A month's export sent as a file: saved for the month that just ended, then ▶ runs it. */
   async function onUpload(chatId: number, user: string, doc: NonNullable<TgMessage["document"]>): Promise<void> {
-    if (!deps.exportsRoot) { await deps.tg.sendMessage(chatId, "קבלת קבצים לא מחוברת בבוט הזה."); return; }
+    if (!deps.exports) { await deps.tg.sendMessage(chatId, "קבלת קבצים לא מחוברת בבוט הזה."); return; }
     const month = previousMonth(deps.today());
-    const result = saveUpload(deps.exportsRoot, month, doc.file_name ?? "export.xlsx", await deps.tg.downloadFile(doc.file_id));
+    const result = await saveUpload(deps.exports, month, doc.file_name ?? "export.xlsx", await deps.tg.downloadFile(doc.file_id));
     if ("refused" in result) { await deps.tg.sendMessage(chatId, result.refused); return; }
     log("month.upload", { month, user, count: result.count }); // never the file name or its content
     await deps.tg.sendMessage(chatId, `קיבלתי ✓ ${result.saved}

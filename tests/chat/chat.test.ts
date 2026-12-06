@@ -1,6 +1,3 @@
-import { mkdtempSync, readdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createChat, israelToday } from "../../src/chat/index.js";
 import { rulesGuard, type Intent } from "../../src/chat/prompt.js";
@@ -9,6 +6,7 @@ import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
 import { createCore, type CallRequest, type CallResult, type Ladder, type Provider, type Step } from "../../src/core/index.js";
 import { openDb } from "../../src/db/client.js";
 import { loadRules, seedRules } from "../../src/db/rules.js";
+import { MemoryStore } from "../../src/store/index.js";
 import { FakeTelegram, type TgUpdate } from "../../src/telegram/api.js";
 
 // Synthetic labels, merchants and amounts only.
@@ -45,10 +43,10 @@ async function setup(intents: Record<string, Partial<Intent>>, reject: string[] 
   const tg = new FakeTelegram();
   const approved: string[] = [];
   const runs: string[] = [];
-  const exportsRoot = mkdtempSync(join(tmpdir(), "chat-exports-"));
+  const exports = new MemoryStore();
   const chat = createChat({ db, core, tg, taxonomy, cached: "ref", allowed: new Map([[OWNER, "owner"]]), today: () => "2026-11-20", ledger,
     onApproveMonth: async (month) => { approved.push(month); return `${month} closed`; },
-    exportsRoot, onRunMonth: async (month) => { runs.push(month); return `${month} ran`; } });
+    exports, onRunMonth: async (month) => { runs.push(month); return `${month} ran`; } });
   let n = 0;
   const say = (text: string, from = OWNER) => chat.handle({ update_id: ++n, message: { message_id: n, chat: { id: 5 }, from: { id: from }, text } });
   const tap = (data: string, messageId = 1) => chat.handle({ update_id: ++n, callback_query: { id: `cb${n}`, from: { id: OWNER }, message: { message_id: messageId, chat: { id: 5 } }, data } } as TgUpdate);
@@ -56,7 +54,7 @@ async function setup(intents: Record<string, Partial<Intent>>, reject: string[] 
     tg.files.set(`f${n + 1}`, bytes);
     return chat.handle({ update_id: ++n, message: { message_id: n, chat: { id: 5 }, from: { id: from }, document: { file_id: `f${n}`, file_name: fileName } } });
   };
-  return { db, brain, tg, say, tap, approved, runs, send, exportsRoot };
+  return { db, brain, tg, say, tap, approved, runs, send, exports };
 }
 
 describe("chat guards", () => {
@@ -193,13 +191,13 @@ describe("fixing a chat row", () => {
 
 describe("exports sent in the chat (milestone 6)", () => {
   it("saves each file for the month that ended, ▶ runs it, and a stranger's file is ignored", async () => {
-    const { brain, tg, tap, runs, send, exportsRoot } = await setup({});
+    const { brain, tg, tap, runs, send, exports } = await setup({});
     await send("cal.xlsx", new Uint8Array([1]));
     await send("bank.xlsx", new Uint8Array([2]));
     expect(tg.sent.at(-1)!.text).toMatch(/2 קבצים לאוקטובר 2026/);
-    expect(readdirSync(join(exportsRoot, "2026-10")).sort()).toEqual(["bank.xlsx", "cal.xlsx"]);
+    expect(await exports.list("2026-10")).toEqual(["2026-10/bank.xlsx", "2026-10/cal.xlsx"]);
     await send("other.xlsx", new Uint8Array([3]), STRANGER);
-    expect(readdirSync(join(exportsRoot, "2026-10"))).toHaveLength(2);
+    expect(await exports.list("2026-10")).toHaveLength(2);
     await tap(tg.sent.at(-1)!.buttons![0]![0]!.data);
     expect(runs).toEqual(["2026-10"]);
     expect(tg.sent.at(-1)!.text).toBe("2026-10 ran");

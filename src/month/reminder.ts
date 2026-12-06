@@ -1,6 +1,6 @@
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { basename, extname, join } from "node:path";
+import { basename, extname, posix } from "node:path";
 import type { Db } from "../db/client.js";
+import type { Store } from "../store/index.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
 
 /**
@@ -55,18 +55,16 @@ const stemOf = (name: string) => basename(name, extname(name)).replace(/[^\p{L}\
  * Saves an export sent in the chat under exports/<month>/. Only .xlsx up to 5 MB; an existing name gets a number.
  * Returns the saved name and how many files that month's folder now holds, or a refusal in Hebrew.
  */
-export function saveUpload(exportsRoot: string, month: string, fileName: string, bytes: Uint8Array): { saved: string; count: number } | { refused: string } {
+export async function saveUpload(exports: Store, month: string, fileName: string, bytes: Uint8Array): Promise<{ saved: string; count: number } | { refused: string }> {
   if (extname(fileName).toLowerCase() !== ".xlsx") return { refused: "אני מקבל רק קבצי xlsx כמו שהבנק וחברות האשראי מורידים." };
   if (bytes.length > MAX_BYTES) return { refused: "הקובץ גדול מ-5MB, זה לא נראה כמו ייצוא של חודש." };
-  const dir = join(exportsRoot, month);
-  mkdirSync(dir, { recursive: true });
-  const existing = new Set(readdirSync(dir));
+  const existing = new Set((await exports.list(month)).map((k) => posix.basename(k)));
   const stem = stemOf(fileName);
   let name = `${stem}.xlsx`;
   for (let i = 2; existing.has(name); i++) {
     if (i > 200) return { refused: "יש כבר יותר מדי קבצים בשם הזה לחודש הזה." };
     name = `${stem} (${i}).xlsx`;
   }
-  writeFileSync(join(dir, name), bytes);
-  return { saved: name, count: readdirSync(dir).filter((f) => extname(f).toLowerCase() === ".xlsx").length };
+  await exports.write(`${month}/${name}`, bytes);
+  return { saved: name, count: (await exports.list(month)).filter((k) => extname(k).toLowerCase() === ".xlsx").length };
 }

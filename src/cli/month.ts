@@ -11,6 +11,7 @@ import { openDb } from "../db/client.js";
 import { examplesFrom, readEvalSet } from "../eval/dataset.js";
 import { explainCheck, runMonth } from "../month/index.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
+import { LocalStore, localFile } from "../store/index.js";
 import { BotApi } from "../telegram/api.js";
 import { loadAliases, loadTaxonomy, need } from "./context.js";
 
@@ -37,6 +38,7 @@ const maxUsd = flag >= 0 ? Number(args[flag + 1]) : 0.5;
 if (!Number.isFinite(maxUsd) || maxUsd <= 0) { console.error("--max-usd needs a positive number"); process.exit(1); }
 
 const dataDir = need("EXPENSE_DATA_DIR");
+const { store: books, key: workbook } = localFile(need("WORKBOOK_PATH"));
 const providers: Partial<Record<ProviderName, Provider>> = {};
 if (process.env["ANTHROPIC_API_KEY"]) providers.anthropic = new AnthropicProvider();
 if (process.env["GEMINI_API_KEY"]) providers.gemini = new GeminiProvider();
@@ -50,7 +52,7 @@ const tg = token && Number.isFinite(chatId) ? new BotApi(token) : null;
 const notify = tg ? telegramNotify(db, tg, chatId) : undefined;
 
 const result = await runMonth(month, {
-  db, dataDir, workbookPath: need("WORKBOOK_PATH"), taxonomy: loadTaxonomy(loadAliases(dataDir)),
+  db, exports: new LocalStore(join(dataDir, "exports")), books, workbook, taxonomy: loadTaxonomy(loadAliases(dataDir)),
   examples: examplesFrom(readEvalSet(join(dataDir, "eval"))), ...(core && { core }), ...(notify && { notify }),
   log: (line) => console.log(line),
 }).catch((error: unknown) => {

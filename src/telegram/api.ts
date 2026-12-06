@@ -40,6 +40,8 @@ export interface TelegramApi {
   sendPrompt(chatId: number, text: string, placeholder: string): Promise<TgMessage>;
   editMessage(chatId: number, messageId: number, text: string, buttons?: Buttons): Promise<void>;
   answerCallback(callbackId: string, text?: string): Promise<void>;
+  /** Sends a file the owner can open on the phone (bots may send up to 50 MB). */
+  sendDocument(chatId: number, file: { name: string; bytes: Uint8Array }, caption?: string): Promise<TgMessage>;
   /** The bytes of a file the owner sent (Telegram serves files up to 20 MB). */
   downloadFile(fileId: string): Promise<Uint8Array>;
 }
@@ -52,13 +54,15 @@ export class BotApi implements TelegramApi {
     if (!token) throw new Error("telegram: missing bot token");
   }
 
-  private async call<T>(method: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
+  /** JSON body, or multipart when a file goes up (FormData sets its own content type). */
+  private async call<T>(method: string, body: Record<string, unknown> | FormData, signal?: AbortSignal): Promise<T> {
     let res: Response;
+    const multipart = body instanceof FormData;
     try {
       res = await this.fetchFn(`https://api.telegram.org/bot${this.token}/${method}`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
+        ...(!multipart && { headers: { "content-type": "application/json" } }),
+        body: multipart ? body : JSON.stringify(body),
         ...(signal && { signal }),
       });
     } catch (error) {
@@ -89,6 +93,15 @@ export class BotApi implements TelegramApi {
 
   async answerCallback(callbackId: string, text?: string): Promise<void> {
     await this.call("answerCallbackQuery", { callback_query_id: callbackId, ...(text && { text }) });
+  }
+
+  sendDocument(chatId: number, file: { name: string; bytes: Uint8Array }, caption?: string): Promise<TgMessage> {
+    const form = new FormData();
+    form.set("chat_id", String(chatId));
+    // Telegram caps a caption at 1024 characters.
+    if (caption) form.set("caption", caption.slice(0, 1024));
+    form.set("document", new Blob([new Uint8Array(file.bytes)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), file.name);
+    return this.call("sendDocument", form);
   }
 
   async downloadFile(fileId: string): Promise<Uint8Array> {
@@ -128,6 +141,11 @@ export class FakeTelegram implements TelegramApi {
   }
   async answerCallback(callbackId: string): Promise<void> {
     this.answered.push(callbackId);
+  }
+  readonly documents: Array<{ chatId: number; name: string; bytes: Uint8Array; caption?: string }> = [];
+  async sendDocument(chatId: number, file: { name: string; bytes: Uint8Array }, caption?: string): Promise<TgMessage> {
+    this.documents.push({ chatId, name: file.name, bytes: file.bytes, ...(caption && { caption }) });
+    return { message_id: this.nextId++, chat: { id: chatId } };
   }
   async downloadFile(fileId: string): Promise<Uint8Array> {
     const bytes = this.files.get(fileId);

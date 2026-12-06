@@ -8,6 +8,7 @@ import type { Provider, ProviderName } from "../core/types.js";
 import { openDb } from "../db/client.js";
 import { examplesFrom, readEvalSet } from "../eval/dataset.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
+import { LocalStore, localFile } from "../store/index.js";
 import { BotApi } from "../telegram/api.js";
 import { approveMonth, runMonth } from "../month/index.js";
 import { telegramNotify } from "../month/notify.js";
@@ -22,6 +23,9 @@ const allowed = new Map(
     .map(([id, name]) => [Number(id), name!] as const),
 );
 const dataDir = need("EXPENSE_DATA_DIR");
+const exports = new LocalStore(join(dataDir, "exports"));
+const { store: books, key: workbook } = localFile(need("WORKBOOK_PATH"));
+const book = { books, workbook };
 const aliases = loadAliases(dataDir);
 const taxonomy = loadTaxonomy(aliases);
 const { ledger, skipped } = loadLedger(aliases);
@@ -40,7 +44,7 @@ const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, 
   // ✓ on a month's review copy: replace the workbook (backup kept), then reload the months the bot answers from.
   onApproveMonth: async (month) => {
     try {
-      const reply = await approveMonth(db, month, need("WORKBOOK_PATH"), join(dataDir, "backups"), israelToday(), join(dataDir, "eval"));
+      const reply = await approveMonth(db, month, { ...book, backups: new LocalStore(join(dataDir, "backups")) }, israelToday(), join(dataDir, "eval"));
       const fresh = loadLedger(aliases).ledger;
       ledger.clear();
       for (const [k, v] of fresh) ledger.set(k, v);
@@ -51,12 +55,12 @@ const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, 
       return "ההחלפה נכשלה. אם הגיליון פתוח באקסל, סגור אותו ולחץ שוב.";
     }
   },
-  exportsRoot: join(dataDir, "exports"),
+  exports,
   // ▶ after the uploads: the same run as `npm run month`, talking to the chat that tapped.
   onRunMonth: async (month, chatId) => {
     try {
       const result = await runMonth(month, {
-        db, dataDir, workbookPath: need("WORKBOOK_PATH"), taxonomy, examples: examplesFrom(readEvalSet(join(dataDir, "eval"))), core,
+        db, exports, ...book, taxonomy, examples: examplesFrom(readEvalSet(join(dataDir, "eval"))), core,
         notify: telegramNotify(db, tg, chatId), log: (line) => log("month.run", { month, line }),
       });
       log("month.run_stage", { month, stage: result.stage });
