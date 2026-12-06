@@ -156,30 +156,32 @@ describe("cloudTasks", () => {
 });
 
 describe("secretManager", () => {
-  it("reads the newest version, adds one and disables by full version name", async () => {
+  it("reads the newest version pinned by its metadata, adds one and destroys by full version name", async () => {
     const f = fakeFetch((c) => {
-      if (c.url.endsWith("/versions/latest:access")) return json({ name: "projects/p/secrets/graph/versions/3", payload: { data: Buffer.from("old value").toString("base64") } });
+      if (c.url.endsWith("/secrets/graph/versions/latest")) return json({ name: "projects/p/secrets/graph/versions/3", createTime: "2026-12-01T10:00:00Z" });
+      if (c.url.endsWith("/versions/3:access")) return json({ payload: { data: Buffer.from("old value").toString("base64") } });
       if (c.url.endsWith(":addVersion")) return json({ name: "projects/p/secrets/graph/versions/4" });
-      if (c.url.endsWith(":disable")) return json({});
+      if (c.url.endsWith(":destroy")) return json({});
       return new Response("", { status: 400 });
     });
     const sm = secretManager({ project: "p", auth: AUTH, fetch: f.fetch });
-    expect(await sm.latest("graph")).toEqual({ value: "old value", version: "projects/p/secrets/graph/versions/3" });
+    expect(await sm.latest("graph")).toEqual({ value: "old value", version: "projects/p/secrets/graph/versions/3", created: new Date("2026-12-01T10:00:00Z") });
     expect(await sm.add("graph", "new value")).toBe("projects/p/secrets/graph/versions/4");
-    expect(JSON.parse(f.calls[1]!.body as string).payload.data).toBe(Buffer.from("new value").toString("base64"));
-    await sm.disable("projects/p/secrets/graph/versions/3");
-    expect(f.calls[2]!.url).toBe("https://secretmanager.googleapis.com/v1/projects/p/secrets/graph/versions/3:disable");
-    await expect(sm.disable("projects/p/secrets/graph/versions/latest")).rejects.toThrow(/bad version name/);
+    expect(JSON.parse(f.calls[2]!.body as string).payload.data).toBe(Buffer.from("new value").toString("base64"));
+    await sm.destroy("projects/p/secrets/graph/versions/3");
+    expect(f.calls[3]!.url).toBe("https://secretmanager.googleapis.com/v1/projects/p/secrets/graph/versions/3:destroy");
+    await expect(sm.destroy("projects/p/secrets/graph/versions/latest")).rejects.toThrow(/bad version name/);
   });
 
-  it("MemorySecrets: newest enabled version wins after a disable", async () => {
+  it("MemorySecrets: newest live version wins after a destroy, and only live ones count", async () => {
     const sm = new MemorySecrets("p");
     const v1 = await sm.add("graph", "one");
     const v2 = await sm.add("graph", "two");
     expect((await sm.latest("graph")).value).toBe("two");
-    await sm.disable(v2);
-    expect(await sm.latest("graph")).toEqual({ value: "one", version: v1 });
-    await sm.disable(v1);
+    await sm.destroy(v2);
+    expect(await sm.latest("graph")).toMatchObject({ value: "one", version: v1 });
+    expect(sm.live("graph")).toBe(1);
+    await sm.destroy(v1);
     await expect(sm.latest("graph")).rejects.toMatchObject({ code: "ENOENT" });
   });
 });

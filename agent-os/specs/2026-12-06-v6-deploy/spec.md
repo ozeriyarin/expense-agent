@@ -60,12 +60,16 @@ secret to rotate; one dependency, `google-auth-library`).
 
 **D7. Microsoft Graph.** Azure app registration (owner creates it): personal accounts, public client, delegated
 `Files.ReadWrite.AppFolder` + `offline_access`, nothing else. A local `npm run graph:login` (device code) prints the
-first refresh token once, the owner stores it in Secret Manager. The service keeps the newest refresh token as a new
-secret version and disables the old one; a refresh failure sends a Telegram alert "OneDrive לא מחובר" and the run stops
+first refresh token once, the owner stores it in Secret Manager. The service keeps the newest refresh token in memory
+and saves it as a new secret version only when the stored one is 7 or more days old, then destroys the old version
+(amended 2026-12-06: disabled versions are still billed, destroyed ones are not; saving on every hourly refresh would
+pile them up). A refresh failure sends a Telegram alert "OneDrive לא מחובר" (once per failure streak) and the run stops
 before any write. Checked in the Graph docs 2026-12-06: the app folder is `/me/drive/special/approot`, created on first
 use at `Apps/<Entra app name>` (so the app is named `expense-agent`); a simple `PUT .../content` takes files up to
 250 MB, so no upload session is needed; a locked file answers `423 Locked`, which the bot turns into "close it in
-Excel". Not yet checked: refresh-token lifetime for personal accounts (identity-platform docs, task 7).
+Excel". Checked in the identity-platform docs 2026-12-06: refresh tokens of non-SPA apps live 90 days, every refresh
+returns a new one and old ones are not revoked; lifetime policies are not available for personal accounts. Backups
+are copied as read + write (files are small; Graph's own copy is asynchronous).
 
 **D8. Workbooks in memory.** On cold start the service downloads every year's workbook from the app folder and keeps
 the parsed months and labels in memory with each file's `eTag`; before a monthly run or an answer about a past month it

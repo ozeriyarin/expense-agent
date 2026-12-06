@@ -156,65 +156,78 @@ export class FakeTasks implements TasksQueue {
   async enqueue(task: Task): Promise<void> { this.queued.push(task); }
 }
 
-/** Secret Manager, the parts the Graph refresh rotation needs (D7): read the newest, add one, disable an old one. */
+/**
+ * Secret Manager, the parts the Graph refresh rotation needs (D7, amended 2026-12-06): read the newest with its
+ * creation time, add one, destroy an old one. Disabled versions are still billed; destroyed ones are not.
+ */
 export interface Secrets {
-  /** Value and full version name (`projects/.../secrets/<name>/versions/<n>`) of the newest enabled version. */
-  latest(name: string): Promise<{ value: string; version: string }>;
+  /** Value, full version name (`projects/.../secrets/<name>/versions/<n>`) and creation time of the newest version. */
+  latest(name: string): Promise<{ value: string; version: string; created: Date }>;
   /** Adds a version and returns its full name. */
   add(name: string, value: string): Promise<string>;
-  disable(version: string): Promise<void>;
+  destroy(version: string): Promise<void>;
 }
+
+const VERSION_NAME = /^projects\/[^/]+\/secrets\/([^/]+)\/versions\/(\d+)$/;
 
 export function secretManager(opts: { project: string; auth: GoogleAuth; fetch?: Fetch }): Secrets {
   const f = opts.fetch ?? fetch;
   const path = (name: string) => `projects/${opts.project}/secrets/${encodeURIComponent(name)}`;
   const versionName = (v: string) => {
-    if (!/^projects\/[^/]+\/secrets\/[^/]+\/versions\/\d+$/.test(v)) throw new Error(`bad version name: ${v}`);
+    if (!VERSION_NAME.test(v)) throw new Error(`bad version name: ${v}`);
     return v;
   };
+  const post = (url: string, what: string, body: unknown) =>
+    call(f, opts.auth, url, what, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   return {
     async latest(name) {
-      const res = await call(f, opts.auth, `${SM_API}/${path(name)}/versions/latest:access`, `secret ${name}`);
-      const body = (await res.json()) as { name: string; payload?: { data?: string } };
-      return { value: Buffer.from(body.payload?.data ?? "", "base64").toString("utf8"), version: body.name };
+      // The metadata call pins the version, so value and creation time belong to the same one.
+      const meta = (await (await call(f, opts.auth, `${SM_API}/${path(name)}/versions/latest`, `secret ${name}`)).json()) as { name: string; createTime: string };
+      const res = await call(f, opts.auth, `${SM_API}/${versionName(meta.name)}:access`, `secret ${name}`);
+      const body = (await res.json()) as { payload?: { data?: string } };
+      return { value: Buffer.from(body.payload?.data ?? "", "base64").toString("utf8"), version: meta.name, created: new Date(meta.createTime) };
     },
     async add(name, value) {
-      const res = await call(f, opts.auth, `${SM_API}/${path(name)}:addVersion`, `secret ${name} add`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ payload: { data: b64(value) } }),
-      });
+      const res = await post(`${SM_API}/${path(name)}:addVersion`, `secret ${name} add`, { payload: { data: b64(value) } });
       return ((await res.json()) as { name: string }).name;
     },
-    async disable(version) {
-      await call(f, opts.auth, `${SM_API}/${versionName(version)}:disable`, "secret disable", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    async destroy(version) {
+      await post(`${SM_API}/${versionName(version)}:destroy`, "secret destroy", {});
     },
   };
 }
 
-/** Tests: versions per name, newest enabled one wins. */
+/** Tests: versions per name, newest live one wins. */
 export class MemorySecrets implements Secrets {
-  readonly versions = new Map<string, { value: string; enabled: boolean }[]>();
-  constructor(private readonly project = "test") {}
+  readonly versions = new Map<string, { value: string; created: Date; destroyed: boolean }[]>();
+  constructor(private readonly project = "test", private readonly now: () => number = Date.now) {}
 
   async latest(name: string) {
     const list = this.versions.get(name) ?? [];
     for (let i = list.length - 1; i >= 0; i--) {
-      if (list[i]!.enabled) return { value: list[i]!.value, version: `projects/${this.project}/secrets/${name}/versions/${i + 1}` };
+      const v = list[i]!;
+      if (!v.destroyed) return { value: v.value, version: `projects/${this.project}/secrets/${name}/versions/${i + 1}`, created: v.created };
     }
-    throw new GoogleError(404, "ENOENT", `secret ${name}: no enabled version`);
+    throw new GoogleError(404, "ENOENT", `secret ${name}: no live version`);
   }
 
   async add(name: string, value: string) {
     const list = this.versions.get(name) ?? [];
-    list.push({ value, enabled: true });
+    list.push({ value, created: new Date(this.now()), destroyed: false });
     this.versions.set(name, list);
     return `projects/${this.project}/secrets/${name}/versions/${list.length}`;
   }
 
-  async disable(version: string) {
-    const m = /^projects\/[^/]+\/secrets\/([^/]+)\/versions\/(\d+)$/.exec(version);
+  async destroy(version: string) {
+    const m = VERSION_NAME.exec(version);
     const entry = m ? this.versions.get(m[1]!)?.[Number(m[2]) - 1] : undefined;
     if (!entry) throw new GoogleError(404, "ENOENT", `secret version ${version} not found`);
-    entry.enabled = false;
+    entry.destroyed = true;
+  }
+
+  /** Live (billed) versions of a secret. */
+  live(name: string): number {
+    return (this.versions.get(name) ?? []).filter((v) => !v.destroyed).length;
   }
 }
 
