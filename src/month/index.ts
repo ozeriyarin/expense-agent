@@ -14,7 +14,7 @@ import type { DedupedTransaction } from "../dedup/index.js";
 import { writeMonth } from "../eval/dataset.js";
 import { HEBREW_MONTHS, sheetNameOf, snapshotOf, type TruthRow } from "../eval/truth.js";
 import { FREE, normLabel, planMonth, type Line, type Placement } from "../export/month-sheet.js";
-import { editWorkbookCells } from "../export/xlsx-cells.js";
+import { editWorkbookCells, type CellEdit } from "../export/xlsx-cells.js";
 import { runGate, sheetValue, type CheckResult, type Outcome } from "../gate/index.js";
 import { parseExport, type ParseResult } from "../parsers/index.js";
 import { saveSlotNeeds, slotChoices } from "./slots.js";
@@ -123,6 +123,7 @@ const CANDIDATE_SQL = `SELECT id, date, merchant, amount, kind FROM transactions
     AND NOT EXISTS (SELECT 1 FROM transactions c WHERE c.source = 'chat' AND c.excluded_reason = 'merged_with:' || t.id)
   ORDER BY abs(julianday(date) - julianday(?)), id`;
 
+const INCOME = "הכנסות";
 const BIT_WORDS = /bit|ביט|paybox|פייבוקס|פיי בוקס/i;
 
 /**
@@ -175,8 +176,12 @@ export async function fileFromHistory(db: Db, month: string, examples: readonly 
   let filed = 0;
   for (const r of await loadMonthRows(db, month)) {
     if (r.excluded || r.category || String(r.source) === "chat") continue;
-    const known = byMerchant.get(normLabel(r.merchant)) ?? [];
-    const hit = known.find((e) => e.amount === null) ?? known.find((e) => e.amount !== null && Math.abs(e.amount - r.amount) < 0.005);
+    // Same direction only (decision 2026-12-06): money in takes an income label, money out an expense label. August
+    // 2026's 19,000 loan from a fund otherwise took the fund's monthly-charge label as a negative expense.
+    const moneyIn = r.amount < 0;
+    const known = (byMerchant.get(normLabel(r.merchant)) ?? []).filter((e) => (e.category === INCOME) === moneyIn);
+    // The direction is settled above; the amount match compares sizes (sheet-made examples carry income as positive).
+    const hit = known.find((e) => e.amount === null) ?? known.find((e) => e.amount !== null && Math.abs(Math.abs(e.amount) - Math.abs(r.amount)) < 0.005);
     if (!hit) continue;
     await db.execute({ sql: "UPDATE transactions SET category = ?, subcategory = ?, confidence = 1, categorized_by = 'history' WHERE id = ? AND category IS NULL", args: [hit.category, hit.subcategory, r.id] });
     await db.execute({ sql: "UPDATE questions SET answer = ?, note = 'filed from past months', answered_at = datetime('now') WHERE txn_id = ? AND type = 'category' AND answer IS NULL", args: [`${hit.category} / ${hit.subcategory}`, r.id] });
@@ -195,17 +200,22 @@ export function listExports(root: string): string[] {
 }
 
 async function getRun(db: Db, month: string) {
-  const r = await db.execute({ sql: "SELECT stage, review_path, summary, explained FROM month_runs WHERE month = ?", args: [month] });
+  const r = await db.execute({ sql: "SELECT stage, review_path, summary, explained, edits FROM month_runs WHERE month = ?", args: [month] });
   const x = r.rows[0];
-  return x ? { stage: String(x["stage"]) as Stage, reviewPath: x["review_path"] === null ? null : String(x["review_path"]), explained: JSON.parse(String(x["explained"])) as string[] } : null;
+  return x ? {
+    stage: String(x["stage"]) as Stage,
+    reviewPath: x["review_path"] === null ? null : String(x["review_path"]),
+    explained: JSON.parse(String(x["explained"])) as string[],
+    edits: x["edits"] == null ? null : (JSON.parse(String(x["edits"])) as CellEdit[]),
+  } : null;
 }
 
-async function setStage(db: Db, month: string, stage: Stage, extra: { reviewPath?: string; summary?: string } = {}): Promise<void> {
+async function setStage(db: Db, month: string, stage: Stage, extra: { reviewPath?: string; summary?: string; edits?: CellEdit[] } = {}): Promise<void> {
   await db.execute({
-    sql: `INSERT INTO month_runs (month, stage, review_path, summary) VALUES (?, ?, ?, ?)
+    sql: `INSERT INTO month_runs (month, stage, review_path, summary, edits) VALUES (?, ?, ?, ?, ?)
           ON CONFLICT (month) DO UPDATE SET stage = excluded.stage, review_path = COALESCE(excluded.review_path, month_runs.review_path),
-            summary = COALESCE(excluded.summary, month_runs.summary), updated_at = datetime('now')`,
-    args: [month, stage, extra.reviewPath ?? null, extra.summary ?? null],
+            summary = COALESCE(excluded.summary, month_runs.summary), edits = COALESCE(excluded.edits, month_runs.edits), updated_at = datetime('now')`,
+    args: [month, stage, extra.reviewPath ?? null, extra.summary ?? null, extra.edits ? JSON.stringify(extra.edits) : null],
   });
 }
 
@@ -324,7 +334,7 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   const summary = await db.execute({ sql: "SELECT summary FROM month_runs WHERE month = ?", args: [month] });
   const newMerchants = (JSON.parse(String(summary.rows[0]?.["summary"] ?? "{}")) as { newMerchants?: string[] }).newMerchants ?? [];
   const text = approvalText(month, lines, placements, newMerchants);
-  await setStage(db, month, "review", { reviewPath });
+  await setStage(db, month, "review", { reviewPath, edits });
   if (deps.notify) await deps.notify.approval(month, text);
   return { stage: "review", message: `${text}\n\nreview copy: ${reviewPath}`, checks: gate.checks };
 }
@@ -341,7 +351,7 @@ export async function truthOf(db: Db, month: string): Promise<TruthRow[]> {
 }
 
 /**
- * ✓ in Telegram: back up the original, replace it with the review copy, and add the month to the eval set when
+ * ✓ in Telegram: back up the original, write this month's sheet into it, and add the month to the eval set when
  * `evalDir` is given. Refuses unless the run is at review.
  */
 export async function approveMonth(db: Db, month: string, workbookPath: string, backupsDir: string, today: string, evalDir?: string): Promise<string> {
@@ -350,7 +360,10 @@ export async function approveMonth(db: Db, month: string, workbookPath: string, 
   mkdirSync(backupsDir, { recursive: true });
   const backup = join(backupsDir, `workbook-before-${month}-${today}.xlsx`);
   copyFileSync(workbookPath, backup);
-  copyFileSync(run.reviewPath, workbookPath);
+  // Only this month's cells go into the workbook as it is now, so months approved in any order keep each other
+  // (decision 2026-12-06). A run reviewed before the edits were kept falls back to the whole review copy.
+  if (run.edits) writeFileSync(workbookPath, editWorkbookCells(readFileSync(workbookPath), sheetNameOf(month), run.edits));
+  else copyFileSync(run.reviewPath, workbookPath);
   if (evalDir) writeMonth(evalDir, month, await truthOf(db, month));
   await setStage(db, month, "done");
   return `${monthName(month)} נסגר ✓ הגיליון הוחלף, הגיבוי נשמר.`;

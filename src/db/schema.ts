@@ -115,3 +115,9 @@ export const SCHEMA: string[] = [
     PRIMARY KEY (chat_id, key)
   )`,
 ];
+
+/** Columns added to existing tables; openDb adds each once per database. */
+export const ADDED_COLUMNS = [
+  // The month sheet's cell edits, kept at review so ✓ applies them to the workbook as it is then (decision 2026-12-06).
+  "ALTER TABLE month_runs ADD COLUMN edits TEXT",
+];

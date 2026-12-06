@@ -9,6 +9,7 @@ import { openDb } from "../../src/db/client.js";
 import { answerQuestion, listOpenQuestions } from "../../src/db/questions.js";
 import { readEvalSet } from "../../src/eval/dataset.js";
 import { snapshotOf } from "../../src/eval/truth.js";
+import { editWorkbookCells } from "../../src/export/xlsx-cells.js";
 import { approvalText, approveMonth, explainCheck, fileFromHistory, mergeChatRows, monthOf, runMonth, type MonthDeps } from "../../src/month/index.js";
 import { rowsToXlsx } from "../../src/parsers/index.js";
 import { BrainProvider } from "../fixtures/brain-provider.js";
@@ -84,9 +85,14 @@ describe("monthly flow (spec v5-month)", () => {
     const sheet = snapshotOf(XLSX.read(readFileSync(review), { type: "buffer", cellFormula: true }).Sheets["אוקטובר"]!);
     expect(sheet["V15"]?.value).toBe(41); // the parking row lands on its existing label
 
+    // Another month is approved first: ✓ on October writes only October's cells and keeps September's.
+    writeFileSync(workbookPath, editWorkbookCells(readFileSync(workbookPath), "ספטמבר", [{ ref: "A1", kind: "formula", formula: "77", cached: 77 }]));
+    const beforeApproval = readFileSync(workbookPath);
     expect(await approveMonth(db, "2026-10", workbookPath, join(dir, "backups"), "2026-11-01", join(dir, "eval"))).toMatch(/נסגר/);
-    expect(readFileSync(workbookPath).equals(readFileSync(review))).toBe(true);
-    expect(readFileSync(join(dir, "backups", "workbook-before-2026-10-2026-11-01.xlsx")).equals(original)).toBe(true);
+    const approved = XLSX.read(readFileSync(workbookPath), { type: "buffer", cellFormula: true });
+    expect(snapshotOf(approved.Sheets["ספטמבר"]!)["A1"]?.value).toBe(77);
+    expect(snapshotOf(approved.Sheets["אוקטובר"]!)).toEqual(snapshotOf(XLSX.read(readFileSync(review), { type: "buffer", cellFormula: true }).Sheets["אוקטובר"]!));
+    expect(readFileSync(join(dir, "backups", "workbook-before-2026-10-2026-11-01.xlsx")).equals(beforeApproval)).toBe(true);
 
     // The approved month joins the set the next run reads: past-months lookup, model examples and eval.
     const truth = readEvalSet(join(dir, "eval"));
@@ -135,6 +141,20 @@ describe("monthly flow (spec v5-month)", () => {
       ["h1", "מכולת", "history"], ["h2", null, null], ["h3", "בתי קפה", "history"], ["h4", null, null],
     ]);
     expect(await listOpenQuestions(db)).toEqual([]);
+  });
+
+  it("past months never give money in an expense label, or money out an income label", async () => {
+    const db = await openDb(":memory:");
+    const ins = async (hash: string, amount: number) => db.execute({
+      sql: "INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind) VALUES (?, 'hapoalim_account', 'account', '2026-06-10', 'קרן בדיונית', ?, 'ILS', 'transfer')",
+      args: [hash, amount],
+    });
+    await ins("loan", -9000); // a loan paid out by the fund: money in
+    await ins("fee", 40); // the fund's monthly charge: money out
+    const examples = [{ merchant: "קרן בדיונית", amount: null, category: "מימון ובנקים", subcategory: "קרן בדיונית" }];
+    expect(await fileFromHistory(db, "2026-06", examples)).toBe(1);
+    const rows = await db.execute("SELECT txn_hash, subcategory FROM transactions ORDER BY id");
+    expect(rows.rows.map((r) => [r["txn_hash"], r["subcategory"]])).toEqual([["loan", null], ["fee", "קרן בדיונית"]]);
   });
 
   describe("chat rows against the files (exact = merge, near = ask)", () => {
