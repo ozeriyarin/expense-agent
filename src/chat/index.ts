@@ -8,6 +8,8 @@ import { answerQuestion, answerWithLabel, getQuestion, listOpenQuestions, undoAn
 import { optionText, questionMessage, questionMessages } from "./questions.js";
 import { answerSlot } from "../month/slots.js";
 import { addRule } from "../db/rules.js";
+import { rulesMenu } from "./rules-menu.js";
+import { monthName, previousMonth, saveUpload } from "../month/reminder.js";
 import type { Buttons, TelegramApi, TgCallbackQuery, TgMessage, TgUpdate } from "../telegram/api.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
 import { balanceOf, INCOME, monthsBetween, periodTotals, SAVINGS, sum, type Ledger, type PeriodTotals, type Totals } from "./ledger.js";
@@ -38,6 +40,10 @@ export interface ChatDeps {
   ledger?: Ledger;
   /** ✓ on a month's review copy (monthly flow): replaces the workbook and returns the reply text. */
   onApproveMonth?: (month: string) => Promise<string>;
+  /** Exports sent in the chat are saved under <exportsRoot>/<month>/ (milestone 6). Missing: files are refused. */
+  exportsRoot?: string;
+  /** ▶ after the uploads: runs the month (import, questions, gate, review copy) and returns the reply text. */
+  onRunMonth?: (month: string, chatId: number) => Promise<string>;
   log?: (event: string, data: Record<string, unknown>) => void;
 }
 
@@ -49,6 +55,7 @@ export const HELP = [
   "• שאלה: \"כמה הוצאנו על מסעדות בנובמבר?\", \"כמה על מסעדות לאורך 2026?\"",
   "• \"מה המאזן שלנו?\" (הכנסות פחות חסכונות והוצאות, כמו בגיליון), \"כמה חסכנו השנה?\"",
   "• \"שאלות\" כדי לראות את השאלות הפתוחות שלי",
+  "• \"חוקים\" לרשימת החוקים (או \"חוקים זארה\" לחיפוש), ❌ מכבה חוק; \"חוק חדש\" כדי להוסיף",
 ].join("\n");
 
 const money = (n: number) => `${n.toLocaleString("he-IL", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₪`;
@@ -61,6 +68,7 @@ export function israelToday(now = new Date()): string {
 
 export function createChat(deps: ChatDeps) {
   const log = deps.log ?? (() => {});
+  const rules = rulesMenu(deps);
 
   const rowText = (r: ChatRow) =>
     `${r.description} ${money(r.amount)}${r.direction === "in" ? " (הכנסה)" : ""} → ${r.category} / ${r.subcategory}, ${r.date}`;
@@ -247,15 +255,34 @@ export function createChat(deps: ChatDeps) {
     await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(total)}${detail ? `\n${detail}` : ""}${coverage(p)}`);
   }
 
+  /** A month's export sent as a file: saved for the month that just ended, then ▶ runs it. */
+  async function onUpload(chatId: number, user: string, doc: NonNullable<TgMessage["document"]>): Promise<void> {
+    if (!deps.exportsRoot) { await deps.tg.sendMessage(chatId, "קבלת קבצים לא מחוברת בבוט הזה."); return; }
+    const month = previousMonth(deps.today());
+    const result = saveUpload(deps.exportsRoot, month, doc.file_name ?? "export.xlsx", await deps.tg.downloadFile(doc.file_id));
+    if ("refused" in result) { await deps.tg.sendMessage(chatId, result.refused); return; }
+    log("month.upload", { month, user, count: result.count }); // never the file name or its content
+    await deps.tg.sendMessage(chatId, `קיבלתי ✓ ${result.saved}
+${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או ▶ כשסיימתם.`,
+      [[{ text: `▶ הרץ את ${monthName(month)}`, data: `M:${month}:run` }]]);
+  }
+
   async function onMessage(m: TgMessage): Promise<void> {
     const user = m.from ? deps.allowed.get(m.from.id) : undefined;
     if (!user) { log("chat.ignored", { from: m.from?.id ?? null }); return; }
     const text = (m.text ?? "").trim();
     const chatId = m.chat.id;
+    if (m.document) { await onUpload(chatId, user, m.document); return; }
     if (text === "/start" || text === "/help" || text === "עזרה") { await deps.tg.sendMessage(chatId, HELP); return; }
     if (text === "שאלות" || text === "/questions") { await sendQuestions(chatId); return; }
+    if (text === "חוק חדש" || text === "/newrule") { await rules.askPattern(chatId); return; }
+    const rulesCmd = /^(?:חוקים|\/rules)(?:\s+(.+))?$/.exec(text);
+    if (rulesCmd) { await rules.list(chatId, (rulesCmd[1] ?? "").trim()); return; }
     const blocked = rulesGuard(text);
     if (blocked) { log("chat.rules_guard", { reason: blocked }); await deps.tg.sendMessage(chatId, "אני לא יכול לקבל את ההודעה הזאת (אל תשלחו מספרי כרטיס או חשבון)."); return; }
+
+    // After "חוק חדש", the next text is the merchant name: no model call.
+    if (await rules.onText(chatId, text)) return;
 
     // After ➕ שורה חדשה on a question, the next text is the new label's name: no model call.
     const newLabel = await getState<{ questionId: number; category: string }>(deps.db, chatId, "await_label", AWAIT_AMOUNT_MINUTES);
@@ -341,6 +368,7 @@ export function createChat(deps: ChatDeps) {
   }
 
   async function onTap(user: string, chatId: number, msgId: number, op?: string, a?: string, b?: string, c?: string): Promise<void> {
+    if (op === "R") { await rules.onTap(user, chatId, msgId, a, b, c); return; }
     if (op === "A" || op === "D") {
       const row = await chatRowById(deps.db, Number(a));
       if (!row) { await deps.tg.editMessage(chatId, msgId, "השורה הזאת כבר הוסרה."); return; }
@@ -406,6 +434,12 @@ export function createChat(deps: ChatDeps) {
       try { await answerWithLabel(deps.db, Number(a), category, label, `telegram:${user}`); }
       catch { await deps.tg.editMessage(chatId, msgId, "השאלה הזאת כבר נענתה."); return; }
       await deps.tg.editMessage(chatId, msgId, `נענתה: ${category} / ${label} ✓`, undoButton(Number(a)));
+      return;
+    }
+    if (op === "M" && b === "run") {
+      if (!deps.onRunMonth) { await deps.tg.editMessage(chatId, msgId, "הרצת חודש לא מחוברת בבוט הזה."); return; }
+      await deps.tg.editMessage(chatId, msgId, `מריץ את ${monthName(String(a))}…`);
+      await deps.tg.sendMessage(chatId, await deps.onRunMonth(String(a), chatId));
       return;
     }
     if (op === "M") {

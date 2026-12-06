@@ -9,7 +9,9 @@ import { openDb } from "../db/client.js";
 import { examplesFrom, readEvalSet } from "../eval/dataset.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
 import { BotApi } from "../telegram/api.js";
-import { approveMonth } from "../month/index.js";
+import { approveMonth, runMonth } from "../month/index.js";
+import { telegramNotify } from "../month/notify.js";
+import { markReminded, reminderDue, reminderText } from "../month/reminder.js";
 import { loadAliases, loadLedger, loadTaxonomy, need } from "./context.js";
 
 const allowed = new Map(
@@ -49,13 +51,44 @@ const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, 
       return "ההחלפה נכשלה. אם הגיליון פתוח באקסל, סגור אותו ולחץ שוב.";
     }
   },
+  exportsRoot: join(dataDir, "exports"),
+  // ▶ after the uploads: the same run as `npm run month`, talking to the chat that tapped.
+  onRunMonth: async (month, chatId) => {
+    try {
+      const result = await runMonth(month, {
+        db, dataDir, workbookPath: need("WORKBOOK_PATH"), taxonomy, examples: examplesFrom(readEvalSet(join(dataDir, "eval"))), core,
+        notify: telegramNotify(db, tg, chatId), log: (line) => log("month.run", { month, line }),
+      });
+      log("month.run_stage", { month, stage: result.stage });
+      const failed = (result.checks ?? []).filter((c) => c.status === "fail").map((c) => `• ${c.title}`);
+      if (result.stage === "gate") return ["בדיקת השלמות נכשלה:", ...failed].join("\n");
+      return result.stage === "review" || result.stage === "questions" || result.stage === "slots" ? "הריצה עצרה, ההודעות למעלה." : result.message;
+    } catch (error) {
+      const e = error as { code?: string };
+      log("month.run_failed", { month, message: error instanceof Error ? error.message : String(error) });
+      return e.code === "EBUSY" || e.code === "EPERM" ? "הגיליון פתוח באקסל. סגור אותו ולחץ ▶ שוב." : "הריצה נכשלה, הפרטים בלוג.";
+    }
+  },
 });
+
+// On the 1st (Israel time) the owner gets the reminder for the month that ended, once; checked every 30 minutes.
+const ownerChat = [...allowed.keys()][0];
+async function remind(): Promise<void> {
+  if (ownerChat === undefined) return;
+  const month = await reminderDue(db, israelToday());
+  if (!month) return;
+  await tg.sendMessage(ownerChat, reminderText(month));
+  await markReminded(db, month);
+  log("month.reminded", { month });
+}
+void remind().catch((error) => log("month.remind_failed", { message: String(error) }));
+const reminderTimer = setInterval(() => { remind().catch((error) => log("month.remind_failed", { message: String(error) })); }, 30 * 60 * 1000);
 
 if (allowed.size === 0) console.log("TELEGRAM_ALLOWED_USERS is empty: every message is ignored. Send the bot a message and copy your id from the 'chat.ignored' line.");
 console.log(`bot running for ${[...allowed.values()].join(", ") || "nobody"}; ${Object.values(taxonomy).reduce((s, l) => s + l.length, 0)} labels, ${examples.length} examples, ${ledger.size} workbook months. Ctrl+C to stop.`);
 
 const stop = new AbortController();
-process.on("SIGINT", () => stop.abort());
+process.on("SIGINT", () => { stop.abort(); clearInterval(reminderTimer); });
 let offset = 0;
 while (!stop.signal.aborted) {
   try {

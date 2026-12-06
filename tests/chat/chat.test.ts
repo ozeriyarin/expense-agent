@@ -1,3 +1,6 @@
+import { mkdtempSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createChat, israelToday } from "../../src/chat/index.js";
 import { rulesGuard, type Intent } from "../../src/chat/prompt.js";
@@ -41,12 +44,19 @@ async function setup(intents: Record<string, Partial<Intent>>, reject: string[] 
   const core = createCore({ providers: { fake: brain }, budget: { softUsd: 2, hardUsd: 3 }, ladders });
   const tg = new FakeTelegram();
   const approved: string[] = [];
+  const runs: string[] = [];
+  const exportsRoot = mkdtempSync(join(tmpdir(), "chat-exports-"));
   const chat = createChat({ db, core, tg, taxonomy, cached: "ref", allowed: new Map([[OWNER, "owner"]]), today: () => "2026-11-20", ledger,
-    onApproveMonth: async (month) => { approved.push(month); return `${month} closed`; } });
+    onApproveMonth: async (month) => { approved.push(month); return `${month} closed`; },
+    exportsRoot, onRunMonth: async (month) => { runs.push(month); return `${month} ran`; } });
   let n = 0;
   const say = (text: string, from = OWNER) => chat.handle({ update_id: ++n, message: { message_id: n, chat: { id: 5 }, from: { id: from }, text } });
   const tap = (data: string, messageId = 1) => chat.handle({ update_id: ++n, callback_query: { id: `cb${n}`, from: { id: OWNER }, message: { message_id: messageId, chat: { id: 5 } }, data } } as TgUpdate);
-  return { db, brain, tg, say, tap, approved };
+  const send = (fileName: string, bytes: Uint8Array, from = OWNER) => {
+    tg.files.set(`f${n + 1}`, bytes);
+    return chat.handle({ update_id: ++n, message: { message_id: n, chat: { id: 5 }, from: { id: from }, document: { file_id: `f${n}`, file_name: fileName } } });
+  };
+  return { db, brain, tg, say, tap, approved, runs, send, exportsRoot };
 }
 
 describe("chat guards", () => {
@@ -178,6 +188,54 @@ describe("fixing a chat row", () => {
     await say("הביט היה 60");
     await tap("u:2");
     expect(await amountOf(db)).toMatchObject({ amount: -60 });
+  });
+});
+
+describe("exports sent in the chat (milestone 6)", () => {
+  it("saves each file for the month that ended, ▶ runs it, and a stranger's file is ignored", async () => {
+    const { brain, tg, tap, runs, send, exportsRoot } = await setup({});
+    await send("cal.xlsx", new Uint8Array([1]));
+    await send("bank.xlsx", new Uint8Array([2]));
+    expect(tg.sent.at(-1)!.text).toMatch(/2 קבצים לאוקטובר 2026/);
+    expect(readdirSync(join(exportsRoot, "2026-10")).sort()).toEqual(["bank.xlsx", "cal.xlsx"]);
+    await send("other.xlsx", new Uint8Array([3]), STRANGER);
+    expect(readdirSync(join(exportsRoot, "2026-10"))).toHaveLength(2);
+    await tap(tg.sent.at(-1)!.buttons![0]![0]!.data);
+    expect(runs).toEqual(["2026-10"]);
+    expect(tg.sent.at(-1)!.text).toBe("2026-10 ran");
+    expect(brain.calls).toEqual([]);
+  });
+});
+
+describe("rules in the chat", () => {
+  it("adds a rule (name, block, label), lists it, switches it off and back on, with no model call", async () => {
+    const { db, brain, tg, say, tap } = await setup({});
+    const calls = brain.calls.length;
+    await say("חוק חדש");
+    expect(tg.sent.at(-1)).toMatchObject({ placeholder: "למשל עירית מודיעין" });
+    await say("עירייה בדיונית");
+    await tap(tg.sent.at(-1)!.buttons!.flat().find((b) => b.text === FUN)!.data);
+    await tap(tg.edits.at(-1)!.buttons!.flat().find((b) => b.text === "בתי קפה")!.data);
+    expect(tg.edits.at(-1)!.text).toMatch(/נשמר ✓ עירייה בדיונית/);
+    const [rule] = (await loadRules(db)).filter((r) => r.pattern === "עירייה בדיונית");
+    expect(rule).toMatchObject({ category: FUN, subcategory: "בתי קפה", createdBy: "telegram:owner" });
+
+    await say("חוקים בדיונית");
+    expect(tg.sent.at(-1)!.text).toMatch(/עירייה בדיונית → /);
+    await tap(tg.sent.at(-1)!.buttons!.flat().find((b) => b.text.startsWith("❌ עירייה"))!.data);
+    expect((await loadRules(db)).some((r) => r.id === rule!.id)).toBe(false);
+    await tap(tg.edits.at(-1)!.buttons![0]![0]!.data); // ↩ החזר
+    expect((await loadRules(db)).some((r) => r.id === rule!.id)).toBe(true);
+    expect(brain.calls.length).toBe(calls);
+  });
+
+  it("a too-short name is refused and nothing is saved", async () => {
+    const { db, tg, say } = await setup({});
+    const before = (await loadRules(db)).length;
+    await say("חוק חדש");
+    await say("12");
+    expect(tg.sent.at(-1)!.text).toMatch(/3 עד 40 תווים/);
+    expect((await loadRules(db)).length).toBe(before);
   });
 });
 

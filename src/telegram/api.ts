@@ -13,6 +13,8 @@ export interface TgMessage {
   chat: { id: number };
   from?: TgUser;
   text?: string;
+  /** A file sent to the bot (the month's exports). */
+  document?: { file_id: string; file_name?: string; file_size?: number };
 }
 
 export interface TgCallbackQuery {
@@ -38,6 +40,8 @@ export interface TelegramApi {
   sendPrompt(chatId: number, text: string, placeholder: string): Promise<TgMessage>;
   editMessage(chatId: number, messageId: number, text: string, buttons?: Buttons): Promise<void>;
   answerCallback(callbackId: string, text?: string): Promise<void>;
+  /** The bytes of a file the owner sent (Telegram serves files up to 20 MB). */
+  downloadFile(fileId: string): Promise<Uint8Array>;
 }
 
 const markup = (buttons?: Buttons) =>
@@ -86,6 +90,16 @@ export class BotApi implements TelegramApi {
   async answerCallback(callbackId: string, text?: string): Promise<void> {
     await this.call("answerCallbackQuery", { callback_query_id: callbackId, ...(text && { text }) });
   }
+
+  async downloadFile(fileId: string): Promise<Uint8Array> {
+    const file = await this.call<{ file_path?: string }>("getFile", { file_id: fileId });
+    if (!file.file_path) throw new Error("telegram getFile: no file path");
+    let res: Response;
+    try { res = await this.fetchFn(`https://api.telegram.org/file/bot${this.token}/${file.file_path}`); }
+    catch (error) { throw new Error(`telegram download: ${(error instanceof Error ? error.message : String(error)).split(this.token).join("<token>")}`); }
+    if (!res.ok) throw new Error(`telegram download: ${res.status}`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
 }
 
 /** Records everything the bot sends; tests read `sent` and `edits`. */
@@ -93,6 +107,8 @@ export class FakeTelegram implements TelegramApi {
   readonly sent: Array<{ chatId: number; text: string; buttons?: Buttons; placeholder?: string }> = [];
   readonly edits: Array<{ chatId: number; messageId: number; text: string; buttons?: Buttons }> = [];
   readonly answered: string[] = [];
+  /** file_id -> bytes the fake serves. */
+  readonly files = new Map<string, Uint8Array>();
   private nextId = 1;
   constructor(private queue: TgUpdate[][] = []) {}
 
@@ -112,5 +128,10 @@ export class FakeTelegram implements TelegramApi {
   }
   async answerCallback(callbackId: string): Promise<void> {
     this.answered.push(callbackId);
+  }
+  async downloadFile(fileId: string): Promise<Uint8Array> {
+    const bytes = this.files.get(fileId);
+    if (!bytes) throw new Error("no such file");
+    return bytes;
   }
 }

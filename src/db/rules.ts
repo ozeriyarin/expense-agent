@@ -33,6 +33,20 @@ export async function deactivateRule(db: Db, id: number): Promise<void> {
   await db.execute({ sql: "UPDATE rules SET active = 0 WHERE id = ?", args: [id] });
 }
 
+export async function activateRule(db: Db, id: number): Promise<void> {
+  await db.execute({ sql: "UPDATE rules SET active = 1 WHERE id = ?", args: [id] });
+}
+
+export async function getRule(db: Db, id: number): Promise<(StoredRule & { active: boolean }) | null> {
+  const r = await db.execute({ sql: "SELECT id, pattern, amount, txn_hash, category, subcategory, note, created_by, active FROM rules WHERE id = ?", args: [id] });
+  const row = r.rows[0];
+  return row ? {
+    id: Number(row["id"]), pattern: String(row["pattern"]), amount: row["amount"] === null ? null : Number(row["amount"]),
+    txnHash: row["txn_hash"] === null ? null : String(row["txn_hash"]), category: String(row["category"]), subcategory: String(row["subcategory"]),
+    note: String(row["note"]), createdBy: String(row["created_by"]), active: Number(row["active"]) === 1,
+  } : null;
+}
+
 /** One-time seed from the private merchant-map CSV; refuses when the table already holds rules. */
 export async function seedRules(db: Db, csvText: string): Promise<number> {
   const n = await db.execute("SELECT COUNT(*) AS n FROM rules");

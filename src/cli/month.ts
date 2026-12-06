@@ -4,13 +4,12 @@
 // Env: EXPENSE_DATA_DIR, WORKBOOK_PATH, DATABASE_URL, ANTHROPIC_API_KEY; TELEGRAM_BOT_TOKEN to send, to TELEGRAM_CHAT_ID or else the first TELEGRAM_ALLOWED_USERS id
 // the questions and the approval to Telegram (the running bot handles the taps).
 import { join } from "node:path";
-import { questionMessages } from "../chat/questions.js";
-import { slotMessages } from "../month/slots.js";
+import { telegramNotify } from "../month/notify.js";
 import { createCore } from "../core/index.js";
 import type { Provider, ProviderName } from "../core/types.js";
 import { openDb } from "../db/client.js";
 import { examplesFrom, readEvalSet } from "../eval/dataset.js";
-import { explainCheck, runMonth, type MonthDeps } from "../month/index.js";
+import { explainCheck, runMonth } from "../month/index.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
 import { BotApi } from "../telegram/api.js";
 import { loadAliases, loadTaxonomy, need } from "./context.js";
@@ -48,21 +47,7 @@ const token = process.env["TELEGRAM_BOT_TOKEN"];
 const firstAllowed = /^\s*(\d+):/.exec(process.env["TELEGRAM_ALLOWED_USERS"] ?? "")?.[1];
 const chatId = Number(process.env["TELEGRAM_CHAT_ID"] || firstAllowed || NaN);
 const tg = token && Number.isFinite(chatId) ? new BotApi(token) : null;
-const notify: MonthDeps["notify"] = tg
-  ? {
-      questions: async (txnIds) => {
-        const messages = await questionMessages(db, txnIds);
-        for (const m of messages) await tg.sendMessage(chatId, m.text, m.buttons);
-        return messages.length;
-      },
-      approval: async (m, text) => { await tg.sendMessage(chatId, text, [[{ text: "✓ אשר והחלף", data: `M:${m}:ok` }, { text: "✗ לא עכשיו", data: `M:${m}:no` }]]); },
-      slots: async (ids) => {
-        const messages = await slotMessages(db, ids);
-        for (const m of messages) await tg.sendMessage(chatId, m.text, m.buttons);
-        return messages.length;
-      },
-    }
-  : undefined;
+const notify = tg ? telegramNotify(db, tg, chatId) : undefined;
 
 const result = await runMonth(month, {
   db, dataDir, workbookPath: need("WORKBOOK_PATH"), taxonomy: loadTaxonomy(loadAliases(dataDir)),
