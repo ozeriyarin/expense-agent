@@ -75,6 +75,16 @@ describe("completeness gate", () => {
     expect(r.ok).toBe(true);
   });
 
+  it("a bank-card statement total covers its off-cycle rows too (a refund billed on another date)", () => {
+    const { input } = scenario();
+    const main = txn({ source: "hapoalim_card", account: "8765", amount: 200, billingDate: "2026-12-02" });
+    const refund = txn({ source: "hapoalim_card", account: "8765", amount: -50, billingDate: "2026-11-10", kind: "refund" });
+    input.files.push(file("hapoalim_card", "8765", [main, refund], 150));
+    expect(statusOf(runGate(input), "statement:hapoalim_card:8765")).toBe("pass");
+    input.files[input.files.length - 1] = file("hapoalim_card", "8765", [main, refund], 200);
+    expect(runGate(input).checks.find((c) => c.id === "statement:hapoalim_card:8765")?.details[0]).toMatch(/rows in the file sum to 150/);
+  });
+
   it("fails when a row of the month has no outcome", () => {
     const { input, rent } = scenario();
     input.outcomes.delete(rent);

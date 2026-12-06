@@ -89,11 +89,13 @@ function statementChecks(files: ParseResult[]): CheckResult[] {
       const id = `statement:${f.source}:${f.account}`;
       const title = `${f.source} ${f.account}: rows add up to the statement total`;
       if (f.statementTotal === null) return { id, title, status: "not_available", details: ["this export prints no total"] };
-      const billing = mainBillingDate(f.transactions);
+      // The bank card's "previous charges" total covers every row of the file, off-cycle ones included (July 2026: a
+      // tax-free refund billed on the 10th sits inside the 2 August total); the other exports total one billing date.
+      const billing = f.source === "hapoalim_card" ? null : mainBillingDate(f.transactions);
       const rows = f.transactions.filter((t) => t.currency === "ILS" && (billing === null || t.billingDate === billing));
       const sum = round(rows.reduce((s, t) => s + t.amount, 0));
       const diff = round(sum - f.statementTotal);
-      const details = Math.abs(diff) > CENT ? [`rows billed ${billing ?? "?"} sum to ${sum}, statement says ${f.statementTotal} (difference ${diff})`] : [];
+      const details = Math.abs(diff) > CENT ? [`rows${billing ? ` billed ${billing}` : " in the file"} sum to ${sum}, statement says ${f.statementTotal} (difference ${diff})`] : [];
       return { id, title, status: details.length ? "fail" : "pass", details };
     });
 }
