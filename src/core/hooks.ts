@@ -19,8 +19,15 @@ export type RulesGuard = (request: CallRequest<unknown>) => string | null;
 
 export interface DefaultHookOptions {
   budget: Budget;
-  log?: (entry: CallLogEntry) => void;
+  /** Awaited after every call; the DB writer goes here so the spend survives restarts. */
+  log?: (entry: CallLogEntry) => void | Promise<void>;
   rules?: RulesGuard;
+  /** The period's spend so far from the durable record; read before the budget check of every call. */
+  syncSpend?: () => Promise<number>;
+}
+
+export function syncPreCall(budget: Budget, syncSpend: () => Promise<number>): Hooks["preCall"][number] {
+  return async () => { budget.syncTo(await syncSpend()); };
 }
 
 export function budgetPreCall(budget: Budget): Hooks["preCall"][number] {
@@ -36,9 +43,9 @@ export function rulesPreCall(rules: RulesGuard): Hooks["preCall"][number] {
   };
 }
 
-export function costLogPostCall(budget: Budget, log: (entry: CallLogEntry) => void): Hooks["postCall"][number] {
-  return ({ step, rung, attempt, result, costUsd, request }) => {
-    log({
+export function costLogPostCall(budget: Budget, log: NonNullable<DefaultHookOptions["log"]>): Hooks["postCall"][number] {
+  return async ({ step, rung, attempt, result, costUsd, request }) => {
+    await log({
       step,
       provider: rung.provider,
       model: rung.model,
@@ -56,6 +63,7 @@ export function costLogPostCall(budget: Budget, log: (entry: CallLogEntry) => vo
 export function createDefaultHooks(options: DefaultHookOptions): Hooks {
   const preCall: Hooks["preCall"] = [];
   if (options.rules) preCall.push(rulesPreCall(options.rules));
+  if (options.syncSpend) preCall.push(syncPreCall(options.budget, options.syncSpend));
   preCall.push(budgetPreCall(options.budget));
   const postCall: Hooks["postCall"] = [];
   if (options.log) postCall.push(costLogPostCall(options.budget, options.log));

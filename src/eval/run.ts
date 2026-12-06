@@ -72,6 +72,8 @@ export interface EvalInput {
   steps?: Step[];
   batchSize?: number;
   concurrency?: number;
+  /** Durable record of every call (call_log), so eval spend counts toward the month. */
+  record?: (entry: CallLogEntry) => Promise<void>;
 }
 
 const ratio = (a: number, b: number) => (b === 0 ? 0 : a / b);
@@ -97,7 +99,7 @@ export async function runEval(input: EvalInput): Promise<RungReport[]> {
         providers: input.providers,
         budget: { softUsd: Math.max(0, input.hardUsd - spent) * 0.8, hardUsd: Math.max(0, input.hardUsd - spent) },
         ladders: { ...ladders, [step]: single },
-        log: (e) => log.push(e),
+        log: async (e) => { log.push(e); await input.record?.(e); },
       });
       const answers = new Map<string, ModelOutput["rows"][number]>();
       const outcome = await runBatches(pairs, { batchSize: input.batchSize ?? 20, concurrency: input.concurrency ?? 4, warmup: true }, async (batch, _i, signal) => {

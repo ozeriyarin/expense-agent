@@ -7,7 +7,7 @@ export interface BudgetConfig {
   onChange?: (spentUsd: number, state: BudgetState) => void;
 }
 
-/** In-memory spend meter for one period. Persistence (per month, in the DB) is wired in a later milestone. */
+/** Spend meter for one period. In memory; `syncTo` loads the period's spend from a durable record (spec v6 D9). */
 export class Budget {
   readonly softUsd: number;
   readonly hardUsd: number;
@@ -38,5 +38,15 @@ export class Budget {
     const state = this.state();
     this.onChange?.(this.spent, state);
     return state;
+  }
+
+  /** Sets the period's spend from the outside record (the DB's call_log), e.g. after a restart or a new month. */
+  syncTo(spentUsd: number): BudgetState {
+    if (spentUsd < 0 || !Number.isFinite(spentUsd)) throw new Error(`invalid spend ${spentUsd}`);
+    if (spentUsd !== this.spent) {
+      this.spent = spentUsd;
+      this.onChange?.(this.spent, this.state());
+    }
+    return this.state();
   }
 }

@@ -9,6 +9,7 @@ import { createCore } from "../core/index.js";
 import type { Provider, ProviderName } from "../core/types.js";
 import { openDb } from "../db/client.js";
 import { loadAliases } from "../db/aliases.js";
+import { callLogger } from "../db/spend.js";
 import { examplesFrom, loadEvalSet } from "../eval/dataset.js";
 import { explainCheck, runMonth } from "../month/index.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
@@ -43,7 +44,8 @@ const { store: books, key: workbook } = localFile(need("WORKBOOK_PATH"));
 const providers: Partial<Record<ProviderName, Provider>> = {};
 if (process.env["ANTHROPIC_API_KEY"]) providers.anthropic = new AnthropicProvider();
 if (process.env["GEMINI_API_KEY"]) providers.gemini = new GeminiProvider();
-const core = Object.keys(providers).length ? createCore({ providers, budget: { softUsd: maxUsd * 0.8, hardUsd: maxUsd } }) : undefined;
+// Its own cap per run (--max-usd); every call still lands in call_log, so the bot's monthly cap counts it.
+const core = Object.keys(providers).length ? createCore({ providers, budget: { softUsd: maxUsd * 0.8, hardUsd: maxUsd }, log: callLogger(db) }) : undefined;
 
 const token = process.env["TELEGRAM_BOT_TOKEN"];
 // The owner's private chat with the bot has the owner's user id, so the first allowed user is the default chat.

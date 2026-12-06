@@ -71,8 +71,9 @@ Excel". Not yet checked: refresh-token lifetime for personal accounts (identity-
 the parsed months and labels in memory with each file's `eTag`; before a monthly run or an answer about a past month it
 checks the `eTag` (one small Graph call) and reloads on change. Cold start grows by about 1-2 s (to measure).
 
-**D9. Budget across restarts.** The budget's starting spend is this month's sum of `call_log.cost_usd`; every call
-already writes `call_log`. Soft 2 / hard 3 USD per calendar month as today. Without this every cold start resets the
+**D9. Budget across restarts.** The budget's starting spend is this month's sum of `call_log.cost_usd`. (Corrected
+in task 3: the table existed but nothing wrote it; now every model call of the bot, the monthly run and the eval writes
+one row, and the bot re-reads the month's total before each call.) Soft 2 / hard 3 USD per calendar month as today. Without this every cold start resets the
 cap to 0.
 
 **D10. ➕ labels.** Stored in a table `extra_labels (block, label, month, created_by)` and loaded into the menus;

@@ -11,6 +11,7 @@ export interface CoreConfig {
   hooks?: Partial<Hooks>;
   rules?: DefaultHookOptions["rules"];
   log?: DefaultHookOptions["log"];
+  syncSpend?: DefaultHookOptions["syncSpend"];
   ladders?: Record<Step, Ladder>;
   tracer?: Tracer;
   sleep?: (ms: number) => Promise<void>;
@@ -26,7 +27,12 @@ export interface Core {
 /** Wires budget, default hooks, ladders and tracing into one `call()`. Extra hooks run after the defaults. */
 export function createCore(config: CoreConfig): Core {
   const budget = config.budget instanceof Budget ? config.budget : new Budget(config.budget);
-  const defaults = createDefaultHooks({ budget, ...(config.log && { log: config.log }), ...(config.rules && { rules: config.rules }) });
+  const defaults = createDefaultHooks({
+    budget,
+    ...(config.log && { log: config.log }),
+    ...(config.rules && { rules: config.rules }),
+    ...(config.syncSpend && { syncSpend: config.syncSpend }),
+  });
   const hooks: Hooks = {
     preCall: [...defaults.preCall, ...(config.hooks?.preCall ?? [])],
     postCall: [...defaults.postCall, ...(config.hooks?.postCall ?? [])],
