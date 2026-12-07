@@ -17,6 +17,12 @@ describe("monthly reminder (milestone 6)", () => {
     expect(reminderText("2026-11")).toContain("נובמבר 2026 הסתיים");
   });
 
+  it("is not due for a month that already has a run (bug 2026-12-07)", async () => {
+    const db = await openDb(":memory:");
+    await db.execute("INSERT INTO month_runs (month, stage) VALUES ('2026-11', 'done')");
+    expect(await reminderDue(db, "2026-12-07")).toBeNull();
+  });
+
   it("saves only xlsx exports under the month, never outside it, and numbers a repeated name", async () => {
     const root = mkdtempSync(join(tmpdir(), "exports-"));
     const store = new LocalStore(root);

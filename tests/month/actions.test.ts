@@ -22,3 +22,22 @@ describe("month actions: workbook cache hooks (spec v6 D8)", () => {
     expect(order).toEqual(["refresh"]);
   });
 });
+
+describe("month actions: the reminder skips a closed month (bug 2026-12-07)", () => {
+  it("sends nothing when the workbook already holds the month, and does not ask again", async () => {
+    const tg = new FakeTelegram();
+    const asked: string[] = [];
+    const actions = monthActions(await deps({ tg, monthInBook: async (m) => { asked.push(m); return true; } }));
+    expect(await actions.remind(111)).toBeNull();
+    expect(await actions.remind(111)).toBeNull();
+    expect(tg.sent).toEqual([]);
+    expect(asked).toEqual(["2026-11"]);
+  });
+
+  it("sends it when the month is not in the workbook yet", async () => {
+    const tg = new FakeTelegram();
+    const actions = monthActions(await deps({ tg, monthInBook: async () => false }));
+    expect(await actions.remind(111)).toBe("2026-11");
+    expect(tg.sent[0]!.text).toContain("נובמבר 2026 הסתיים");
+  });
+});

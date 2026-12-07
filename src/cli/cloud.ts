@@ -64,6 +64,7 @@ const actions = monthActions({
   db, core, tg, taxonomy, exports, books, workbook, backups: scoped(books, "backups"), today: israelToday, log,
   afterApprove: () => workbooks.load(),
   beforeRun: () => workbooks.refresh(),
+  monthInBook: async (month) => { await workbooks.refresh(); return ledger.has(month); },
 });
 // ▶ and ✓ only queue a task and answer at once (D4); the task request runs the work and replies in the chat.
 const chat = createChat({

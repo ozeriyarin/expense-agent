@@ -25,11 +25,13 @@ export function previousMonth(today: string): string {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
 }
 
-/** The month to remind about, from the 1st on, until a reminder for it went out. */
+/** The month to remind about, from the 1st on, until a reminder went out or the month has a run (bug 2026-12-07). */
 export async function reminderDue(db: Db, today: string): Promise<string | null> {
   const month = previousMonth(today);
   const r = await db.execute({ sql: "SELECT 1 FROM chat_state WHERE chat_id = 'system' AND key = ?", args: [`reminded:${month}`] });
-  return r.rows.length ? null : month;
+  if (r.rows.length) return null;
+  const run = await db.execute({ sql: "SELECT 1 FROM month_runs WHERE month = ?", args: [month] });
+  return run.rows.length ? null : month;
 }
 
 export async function markReminded(db: Db, month: string): Promise<void> {
