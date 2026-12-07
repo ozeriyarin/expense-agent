@@ -20,7 +20,8 @@ Read it first in every session, update Status / Next / Decisions as they change,
   `EXPENSE_DATA_DIR` (default `C:\expense-data`). Synthetic fixtures only under `tests/fixtures/`. Never copy, print
   or quote rows from real files into code, tests, docs or commit messages, and never reuse a real value (amount,
   card digits, salary, rent, name) as a test or example value: invent one. The guard also checks a private
-  denylist in `EXPENSE_DATA_DIR/guard-denylist.txt`; add new real values there when they come up.
+  denylist in `EXPENSE_DATA_DIR/guard-denylist.txt`; add new real values there when they come up. A plain config
+  number can equal a denylisted value; move it into a git-ignored settings file (as `RUN_MEMORY` in `.env.deploy`).
 - Secrets only via `.env` (git-ignored). `scripts/guard-staged.mjs` runs before every commit (git hook and Claude Code
   hook); if it blocks, fix the cause, never bypass it.
 - Every model call goes through `src/core` (hooks, budget, fallback ladder, tracing). No vendor SDK import outside

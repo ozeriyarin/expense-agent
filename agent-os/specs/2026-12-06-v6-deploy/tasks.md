@@ -15,7 +15,7 @@ Numbers follow `plan.md`. A task is done when its tests pass, typecheck is clean
 
 ## Phase B: packaging
 - [x] 10. Dockerfile + .dockerignore (image builds locally) (2026-12-07: two-stage Node 22 slim, production deps only, user `node`, TRACE_SINK=stdout; `npm start`; image 546 MB builds locally; the container starts as `node` and stops with a clear message when a setting is missing)
-- [ ] 11. `scripts/deploy.ps1`; vault pause/resume scripts; Hosting and costs row
+- [x] 11. `scripts/deploy.ps1`; vault pause/resume scripts; Hosting and costs row (2026-12-07, 6f9bf52: steps all|queue|service|url|scheduler|webhook; non-secret settings in git-ignored `.env.deploy`, template `scripts/deploy.env.example`; queue runs one task at a time with no automatic re-run; a redeploy keeps the real SERVICE_URL. Parse-checked only; the first real run is task 16, by Yarin)
 
 ## Phase C: owner setup
 - [ ] 12. Turso DB + import + token
