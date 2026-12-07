@@ -20,7 +20,10 @@ $queue = Need "TASKS_QUEUE"
 $runAccount = Need "RUN_SERVICE_ACCOUNT"
 $invoker = Need "TASKS_INVOKER"
 $job = "expense-remind"
-gcloud config set project $project --quiet | Out-Null
+# Project for this run only; the PC's gcloud default stays on whatever the other bots use.
+$prevProject = $env:CLOUDSDK_CORE_PROJECT
+$env:CLOUDSDK_CORE_PROJECT = $project
+try {
 
 function Get-ServiceUrl { (gcloud run services describe $service --region $region --format "value(status.url)").Trim() }
 
@@ -77,3 +80,4 @@ if ($Step -in "all", "webhook") {
   $r = Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$bot/setWebhook" -ContentType "application/json" -Body $body
   Write-Host "   Telegram says: ok=$($r.ok) $($r.description)"
 }
+} finally { $env:CLOUDSDK_CORE_PROJECT = $prevProject }
