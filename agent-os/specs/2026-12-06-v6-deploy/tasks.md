@@ -18,11 +18,11 @@ Numbers follow `plan.md`. A task is done when its tests pass, typecheck is clean
 - [x] 11. `scripts/deploy.ps1`; vault pause/resume scripts; Hosting and costs row (2026-12-07, 6f9bf52: steps all|queue|service|url|scheduler|webhook; non-secret settings in git-ignored `.env.deploy`, template `scripts/deploy.env.example`; queue runs one task at a time with no automatic re-run; a redeploy keeps the real SERVICE_URL. Parse-checked only; the first real run is task 16, by Yarin)
 
 ## Phase C: owner setup
-- [x] 12. Turso DB + import + token (2026-12-07: WAL copy of the local DB imported as `expense-agent` from WSL; the token waits in a local file until task 13 stores it as the `turso-db` secret)
+- [x] 12. Turso DB + import + token (2026-12-07: WAL copy of the local DB imported as `expense-agent` from WSL; the token waits in a local file until task 13 stores it as the `turso-db` secret. Same day the phone check found it empty: the import had landed without rows. Reloaded into the same DB from a `.backup` copy via `.dump`; counts match the local DB: 204 rules, 1633 transactions, 5 month runs, 13 tables)
 - [x] 13. GCP bucket, service account, queue, secrets (2026-12-07: own new project with billing; APIs on; run.builder for the build account; private bucket with the 400-day lifecycle; service accounts expense-run and expense-invoker with their roles; secrets anthropic-key, gemini-key, telegram-bot, telegram-webhook, turso-db; `.env.deploy` filled except the task 14 keys. The queue is created by deploy.ps1)
 - [x] 14. Azure app, `graph:login`, workbooks moved to `Apps/expense-agent/` (2026-12-07: app `expense-agent` registered in the Azure portal (entra.microsoft.com refuses personal accounts), public client flows on; graph:login created the app folder, token stored as `graph-refresh`; both year books moved there; local `.env` and `.env.deploy` point at them, PC bot checked)
 - [x] 15. Local `.env` on Turso, `migrate:data`, local bot stopped (2026-12-07: done right after 12; the PC bot now runs on Turso and answered November's total correctly. migrate:data was already in the imported copy. The bot stays on until the cloud deploy, task 16)
 
 ## Phase D: deploy and acceptance
-- [ ] 16. Deploy; acceptance criteria 1-9
+- [x] 16. Deploy; acceptance criteria 1-9 (2026-12-07: revisions 00001-00003, webhook and scheduler set. Phone check by the owner with the cloud bot: rules list, a spending question, a cash row with ✓, a rule switched off and back on. Logged latency 0.2-5.1 s per Telegram request, no warnings. Found and fixed on the way: "סופר" read as a business name (d4b7734) and an empty Turso DB, reloaded, see task 12)
 - [ ] 17. December 2026 closed from the cloud (criterion 10)
