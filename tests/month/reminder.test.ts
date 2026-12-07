@@ -7,20 +7,21 @@ import { LocalStore } from "../../src/store/index.js";
 import { markReminded, previousMonth, reminderDue, reminderText, saveUpload } from "../../src/month/reminder.js";
 
 describe("monthly reminder (milestone 6)", () => {
-  it("is due from the 1st for the month that ended, once", async () => {
+  it("is due on days 1-3 for the month that ended, once", async () => {
     const db = await openDb(":memory:");
     expect(previousMonth("2027-01-01")).toBe("2026-12");
     expect(await reminderDue(db, "2026-12-01")).toBe("2026-11");
     await markReminded(db, "2026-11");
-    expect(await reminderDue(db, "2026-12-15")).toBeNull();
-    expect(await reminderDue(db, "2027-01-01")).toBe("2026-12");
+    expect(await reminderDue(db, "2026-12-02")).toBeNull();
+    expect(await reminderDue(db, "2027-01-03")).toBe("2026-12");
     expect(reminderText("2026-11")).toContain("נובמבר 2026 הסתיים");
   });
 
-  it("is not due for a month that already has a run (bug 2026-12-07)", async () => {
+  it("is not due after the 3rd, nor for a month that already has a run (bug 2026-12-07)", async () => {
     const db = await openDb(":memory:");
-    await db.execute("INSERT INTO month_runs (month, stage) VALUES ('2026-11', 'done')");
-    expect(await reminderDue(db, "2026-12-07")).toBeNull();
+    expect(await reminderDue(db, "2026-12-04")).toBeNull();
+    await db.execute("INSERT INTO month_runs (month, stage) VALUES ('2026-11', 'gate')");
+    expect(await reminderDue(db, "2026-12-02")).toBeNull();
   });
 
   it("saves only xlsx exports under the month, never outside it, and numbers a repeated name", async () => {

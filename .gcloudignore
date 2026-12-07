@@ -1,0 +1,25 @@
+# What `gcloud run deploy --source` uploads: same rules as .dockerignore, so no data, secrets or tooling leave the PC.
+.gcloudignore
+.git
+.githooks
+.claude
+.env
+.env.*
+node_modules
+dist
+coverage
+tests
+agent-os
+docs
+scripts
+*.xlsx
+*.xls
+*.csv
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.txt
+traces
+exports

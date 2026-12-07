@@ -41,5 +41,5 @@ export function taxonomyFromSheets(sheets: readonly SheetSnapshot[], aliases: Al
 }
 
 export function isKnownLabel(taxonomy: Taxonomy, category: string, subcategory: string): boolean {
-  return taxonomy[category]?.includes(subcategory) ?? false;
+  return subcategory !== "" && (taxonomy[category]?.includes(subcategory) ?? false);
 }

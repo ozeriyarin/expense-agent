@@ -43,7 +43,7 @@ Rules:
 - Return only the structured output.`;
 
 export function cachedBlock(taxonomy: Taxonomy, examples: readonly Example[]): string {
-  const blocks = CATEGORIES.map((c) => `${c}: ${(taxonomy[c] ?? []).join(" | ")}`).join("\n");
+  const blocks = CATEGORIES.map((c) => `${c}: ${(taxonomy[c] ?? []).filter(Boolean).join(" | ")}`).join("\n");
   const shots = [...examples]
     .sort((a, b) => a.merchant.localeCompare(b.merchant, "he") || (a.amount ?? 0) - (b.amount ?? 0))
     .map((e) => `${e.merchant}${e.amount === null ? "" : ` (${e.amount})`} -> ${e.category} / ${e.subcategory}`)

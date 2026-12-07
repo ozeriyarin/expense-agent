@@ -25,8 +25,12 @@ export function previousMonth(today: string): string {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
 }
 
-/** The month to remind about, from the 1st on, until a reminder went out or the month has a run (bug 2026-12-07). */
+/** Days 1-3 only: a bot started later in the month must not ask for files of a month long since handled. */
+export const REMIND_LAST_DAY = 3;
+
+/** The month to remind about on days 1-3, until a reminder went out or the month has a run (bug 2026-12-07). */
 export async function reminderDue(db: Db, today: string): Promise<string | null> {
+  if (Number(today.slice(8, 10)) > REMIND_LAST_DAY) return null;
   const month = previousMonth(today);
   const r = await db.execute({ sql: "SELECT 1 FROM chat_state WHERE chat_id = 'system' AND key = ?", args: [`reminded:${month}`] });
   if (r.rows.length) return null;

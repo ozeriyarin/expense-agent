@@ -46,7 +46,6 @@ const actions = monthActions({
   // After ✓, reload the months the bot answers from.
   afterApprove: () => workbooks.load(),
   beforeRun: () => workbooks.refresh(),
-  monthInBook: async (month) => { await workbooks.refresh(); return ledger.has(month); },
 });
 const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger, refreshLedger: () => workbooks.refresh(), log,
   onApproveMonth: (month) => actions.approve(month),

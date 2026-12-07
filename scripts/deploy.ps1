@@ -25,13 +25,21 @@ $prevProject = $env:CLOUDSDK_CORE_PROJECT
 $env:CLOUDSDK_CORE_PROJECT = $project
 try {
 
-function Get-ServiceUrl { (gcloud run services describe $service --region $region --format "value(status.url)").Trim() }
+# gcloud is a native command: $ErrorActionPreference does not stop on its failures, so each required call is checked.
+function Assert-Ok($what) { if ($LASTEXITCODE -ne 0) { throw "gcloud failed: $what (exit $LASTEXITCODE); nothing after this step ran." } }
+function Get-ServiceUrl {
+  $u = gcloud run services describe $service --region $region --format "value(status.url)"
+  Assert-Ok "read the service URL"
+  if (-not $u) { throw "Service $service has no URL yet; run the service step first." }
+  return "$u".Trim()
+}
 
 if ($Step -in "all", "queue") {
   Write-Host "== queue ${queue}: one task at a time, no automatic re-runs (a re-run repeats a whole month)"
   $exists = gcloud tasks queues describe $queue --location $region --format "value(name)" 2>$null
   $verb = if ($exists) { "update" } else { "create" }
   gcloud tasks queues $verb $queue --location $region --max-concurrent-dispatches 1 --max-attempts 1
+  Assert-Ok "$verb the queue"
 }
 
 if ($Step -in "all", "service") {
@@ -54,12 +62,14 @@ if ($Step -in "all", "service") {
   gcloud run deploy $service --source $root --region $region --service-account $runAccount `
     --min-instances 0 --max-instances 1 --memory (Need "RUN_MEMORY") --timeout 15m --allow-unauthenticated `
     --set-env-vars "^@^$envVars" --set-secrets $secrets
+  Assert-Ok "build and deploy the service"
 }
 
 if ($Step -eq "url" -or ($Step -in "all", "service" -and $serviceUrl -eq "pending")) {
   $url = Get-ServiceUrl
   Write-Host "== SERVICE_URL = $url (also the audience of every task token)"
   gcloud run services update $service --region $region --update-env-vars "SERVICE_URL=$url" | Out-Null
+  Assert-Ok "set SERVICE_URL"
 }
 
 if ($Step -in "all", "scheduler") {
@@ -69,15 +79,19 @@ if ($Step -in "all", "scheduler") {
   $verb = if ($exists) { "update" } else { "create" }
   gcloud scheduler jobs $verb http $job --location $region --schedule "0 9 1 * *" --time-zone "Asia/Jerusalem" `
     --uri "$url/tasks/remind" --http-method POST --oidc-service-account-email $invoker --oidc-token-audience $url
+  Assert-Ok "$verb the scheduler job"
 }
 
 if ($Step -in "all", "webhook") {
   $url = Get-ServiceUrl
   Write-Host "== Telegram webhook -> $url/telegram (the PC bot refuses to start while this is set)"
   $bot = gcloud secrets versions access latest --secret telegram-bot
+  Assert-Ok "read the telegram-bot secret"
   $hook = gcloud secrets versions access latest --secret telegram-webhook
+  Assert-Ok "read the telegram-webhook secret"
   $body = @{ url = "$url/telegram"; secret_token = $hook; allowed_updates = @("message", "callback_query"); drop_pending_updates = $false } | ConvertTo-Json
   $r = Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$bot/setWebhook" -ContentType "application/json" -Body $body
+  if (-not $r.ok) { throw "Telegram refused the webhook: $($r.description)" }
   Write-Host "   Telegram says: ok=$($r.ok) $($r.description)"
 }
 } finally { $env:CLOUDSDK_CORE_PROJECT = $prevProject }

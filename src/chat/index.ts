@@ -10,6 +10,7 @@ import { answerSlot } from "../month/slots.js";
 import { addRule } from "../db/rules.js";
 import { saveExtraLabel } from "../db/extra-labels.js";
 import { rulesMenu } from "./rules-menu.js";
+import { labelRows, STALE_LABEL } from "./menus.js";
 import { monthName, previousMonth, saveUpload } from "../month/reminder.js";
 import type { Store } from "../store/index.js";
 import type { Buttons, TelegramApi, TgCallbackQuery, TgMessage, TgUpdate } from "../telegram/api.js";
@@ -85,11 +86,7 @@ export function createChat(deps: ChatDeps) {
     CATEGORIES.forEach((c, i) => { if (i % 2 === 0) rows.push([]); rows.at(-1)!.push({ text: c, data: `k:${id}:${i}` }); });
     return rows;
   };
-  const labelButtons = (id: number, category: string): Buttons => {
-    const rows: Buttons = [];
-    (deps.taxonomy[category] ?? []).forEach((l, i) => { if (i % 2 === 0) rows.push([]); rows.at(-1)!.push({ text: l, data: `l:${id}:${i}` }); });
-    return rows;
-  };
+  const labelButtons = (id: number, category: string): Buttons => labelRows(deps.taxonomy[category], (i) => `l:${id}:${i}`);
 
   async function sendQuestions(chatId: number): Promise<void> {
     const messages = await questionMessages(deps.db);
@@ -106,8 +103,7 @@ export function createChat(deps: ChatDeps) {
   /** Under a category answer: undo reopens the question (and the merchant's rows it filed). */
   const undoButton = (qid: number): Buttons => [[{ text: "↩ ביטול", data: `U:${qid}` }]];
   const questionLabels = (qid: number, blockIndex: number): Buttons => {
-    const rows: Buttons = [];
-    (deps.taxonomy[CATEGORIES[blockIndex]!] ?? []).forEach((l, i) => { if (i % 2 === 0) rows.push([]); rows.at(-1)!.push({ text: l, data: `P:${qid}:${blockIndex}:${i}` }); });
+    const rows = labelRows(deps.taxonomy[CATEGORIES[blockIndex]!], (i) => `P:${qid}:${blockIndex}:${i}`);
     rows.push([{ text: "➕ שורה חדשה", data: `N:${qid}:${blockIndex}` }, { text: "↩ חזרה", data: `O:${qid}` }]);
     return rows;
   };
@@ -447,7 +443,8 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     if (op === "P") {
       const category = CATEGORIES[Number(b)];
       const label = category ? deps.taxonomy[category]?.[Number(c)] : undefined;
-      if (!category || !label) return;
+      if (!category) return;
+      if (!label) { await deps.tg.editMessage(chatId, msgId, STALE_LABEL, questionLabels(Number(a), Number(b))); return; }
       try { await answerWithLabel(deps.db, Number(a), category, label, `telegram:${user}`); }
       catch { await deps.tg.editMessage(chatId, msgId, "השאלה הזאת כבר נענתה."); return; }
       await deps.tg.editMessage(chatId, msgId, `נענתה: ${category} / ${label} ✓`, undoButton(Number(a)));
@@ -498,7 +495,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
       }
       if (op === "l") {
         const subcategory = deps.taxonomy[row.category]?.[Number(b)];
-        if (!subcategory) return;
+        if (!subcategory) { await deps.tg.editMessage(chatId, msgId, STALE_LABEL, labelButtons(id, row.category)); return; }
         const next = { ...row, subcategory };
         await updatePending(deps.db, id, next);
         await deps.tg.editMessage(chatId, msgId, rowText(next), confirmButtons(id));

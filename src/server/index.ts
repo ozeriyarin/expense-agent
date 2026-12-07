@@ -92,10 +92,7 @@ export function createHandler(deps: ServerDeps): (req: ServerRequest) => Promise
 /** Telegram refuses messages over 4096 characters. */
 export const TG_MAX_TEXT = 4096;
 
-/**
- * What a task does: the shared month actions, with the reply sent to the chat that asked. A finished task always
- * answers 2xx: a failed reply is logged, never re-run by Cloud Tasks (a retry would run the whole month again).
- */
+/** Month actions as tasks; a finished task answers 2xx even if its reply fails, since a retry re-runs the month. */
 export function taskRunners(
   actions: { run: (month: string, chatId: number) => Promise<string>; approve: (month: string) => Promise<string>; remind: (owner: number | undefined) => Promise<unknown> },
   tg: TelegramApi,

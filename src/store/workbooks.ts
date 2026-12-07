@@ -56,7 +56,11 @@ export class WorkbookCache {
     // Swap in place only after everything parsed, so a failed read leaves the old state whole.
     this.ledger.clear();
     for (const [k, v] of ledger) this.ledger.set(k, v);
-    // Menu buttons carry a label's position, so a reload only appends: a label already offered keeps its place.
+    // Buttons carry a label's position: a gone label is blanked in place (menus skip it), new ones are appended.
+    for (const [category, list] of Object.entries(this.taxonomy)) {
+      const now = new Set(taxonomy[category] ?? []);
+      list.forEach((l, i) => { if (l && !now.has(l)) list[i] = ""; });
+    }
     for (const [category, labels] of Object.entries(taxonomy)) {
       const list = (this.taxonomy[category] ??= []);
       for (const l of labels) if (!list.includes(l)) list.push(l);

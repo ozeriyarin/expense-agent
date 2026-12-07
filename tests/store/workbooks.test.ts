@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { MemoryStore, type Store } from "../../src/store/index.js";
 import { WorkbookCache, yearOf } from "../../src/store/workbooks.js";
 import type { ExtraLabel } from "../../src/db/extra-labels.js";
+import { isKnownLabel } from "../../src/categorize/taxonomy.js";
+import { labelRows } from "../../src/chat/menus.js";
 
 // Synthetic only: invented labels and amounts. L/N rows 33-47 are the supermarket block, P/R the leisure block.
 const SUPER = "סופר, מזון ופארם";
@@ -85,6 +87,18 @@ describe("WorkbookCache (spec v6 D8)", () => {
     await cache.refresh();
     expect(cache.taxonomy[FUN]!.slice(0, before.length)).toEqual(before);
     expect(cache.taxonomy[FUN]).toContain("אטרקציות");
+  });
+
+  it("a label gone from the sheet is blanked in place, never offered or known again", async () => {
+    const { cache, mem } = await setup();
+    await mem.write("snapshot.xlsx", book({ "מאי": [["L34", "N34", 7]] }));
+    await mem.write("books 2026.xlsx", book({ "מאי": [["L33", "N33", 120]], "יוני": [["P33", "R33", 45, "בתי קפה ומאפה"]] }));
+    const at = cache.taxonomy[FUN]!.indexOf("בתי קפה");
+    await cache.refresh();
+    expect(cache.taxonomy[FUN]![at]).toBe("");
+    expect(cache.taxonomy[FUN]).toContain("בתי קפה ומאפה");
+    expect(isKnownLabel(cache.taxonomy, FUN, "")).toBe(false);
+    expect(labelRows(cache.taxonomy[FUN], (i) => `x:${i}`).flat().map((b) => b.text)).not.toContain("");
   });
 
   it("a failed check or read keeps what is in memory", async () => {

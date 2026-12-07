@@ -23,21 +23,23 @@ describe("month actions: workbook cache hooks (spec v6 D8)", () => {
   });
 });
 
-describe("month actions: the reminder skips a closed month (bug 2026-12-07)", () => {
-  it("sends nothing when the workbook already holds the month, and does not ask again", async () => {
+describe("month actions: the reminder (bug 2026-12-07)", () => {
+  it("a bot started on the 7th sends nothing for the month before", async () => {
     const tg = new FakeTelegram();
-    const asked: string[] = [];
-    const actions = monthActions(await deps({ tg, monthInBook: async (m) => { asked.push(m); return true; } }));
-    expect(await actions.remind(111)).toBeNull();
+    const actions = monthActions(await deps({ tg, today: () => "2026-12-07" }));
     expect(await actions.remind(111)).toBeNull();
     expect(tg.sent).toEqual([]);
-    expect(asked).toEqual(["2026-11"]);
   });
 
-  it("sends it when the month is not in the workbook yet", async () => {
+  it("on the 1st it sends once, and never for a month that already has a run", async () => {
     const tg = new FakeTelegram();
-    const actions = monthActions(await deps({ tg, monthInBook: async () => false }));
+    const d = await deps({ tg, today: () => "2026-12-01" });
+    const actions = monthActions(d);
     expect(await actions.remind(111)).toBe("2026-11");
-    expect(tg.sent[0]!.text).toContain("נובמבר 2026 הסתיים");
+    expect(await actions.remind(111)).toBeNull();
+    expect(tg.sent.map((s) => s.text.split("\n")[0])).toEqual(["נובמבר 2026 הסתיים 🗓️"]);
+    await d.db.execute("INSERT INTO month_runs (month, stage) VALUES ('2026-12', 'done')");
+    const january = monthActions({ ...d, today: () => "2027-01-01" });
+    expect(await january.remind(111)).toBeNull();
   });
 });

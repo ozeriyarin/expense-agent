@@ -27,8 +27,6 @@ export interface MonthActionDeps {
   afterApprove?: () => void | Promise<void>;
   /** Before ▶: re-read the workbooks if they changed, so the run sees labels edited in Excel (spec v6 D8). */
   beforeRun?: () => Promise<unknown>;
-  /** Whether the workbook already holds the month, so a month closed by hand gets no reminder (bug 2026-12-07). */
-  monthInBook?: (month: string) => Promise<boolean>;
 }
 
 /** Excel on the PC (EBUSY/EPERM) and OneDrive (the Graph store maps 423 Locked to EBUSY) both mean "the file is open". */
@@ -74,11 +72,6 @@ export function monthActions(deps: MonthActionDeps) {
       if (ownerChat === undefined) return null;
       const month = await reminderDue(db, deps.today());
       if (!month) return null;
-      if (await deps.monthInBook?.(month)) {
-        await markReminded(db, month);
-        log("month.remind_skipped", { month, reason: "in_workbook" });
-        return null;
-      }
       await deps.tg.sendMessage(ownerChat, reminderText(month));
       await markReminded(db, month);
       log("month.reminded", { month });

@@ -4,6 +4,7 @@ import type { Db } from "../db/client.js";
 import { activateRule, addRule, deactivateRule, getRule, loadRules, type StoredRule } from "../db/rules.js";
 import type { Buttons, TelegramApi } from "../telegram/api.js";
 import { clearState, getState, setState } from "./store.js";
+import { labelRows, STALE_LABEL } from "./menus.js";
 
 /**
  * "חוקים" in the chat (decision 2026-12-06): list the merchant rules, switch one off or back on, and add a new one
@@ -46,8 +47,7 @@ export function rulesMenu(deps: { db: Db; tg: TelegramApi; taxonomy: Taxonomy })
     return rows;
   };
   const labelButtons = (b: number): Buttons => {
-    const rows: Buttons = [];
-    (deps.taxonomy[CATEGORIES[b]!] ?? []).forEach((l, i) => { if (i % 2 === 0) rows.push([]); rows.at(-1)!.push({ text: l, data: `R:p:${b}:${i}` }); });
+    const rows = labelRows(deps.taxonomy[CATEGORIES[b]!], (i) => `R:p:${b}:${i}`);
     rows.push([{ text: "↩ חזרה", data: "R:k" }]);
     return rows;
   };
@@ -101,7 +101,8 @@ export function rulesMenu(deps: { db: Db; tg: TelegramApi; taxonomy: Taxonomy })
       if (a === "p") {
         const category = CATEGORIES[Number(b)];
         const label = category ? deps.taxonomy[category]?.[Number(c)] : undefined;
-        if (!category || !label) return;
+        if (!category) return;
+        if (!label) { await tg.editMessage(chatId, msgId, STALE_LABEL, labelButtons(Number(b))); return; }
         await clearState(db, chatId, DRAFT);
         const id = await addRule(db, { pattern: draft.pattern, amount: null, txnHash: null, category, subcategory: label, note: "added in chat" }, `telegram:${user}`);
         await tg.editMessage(chatId, msgId, `נשמר ✓ ${draft.pattern} → ${category} / ${label}\nמהריצה הבאה, כל בית עסק ששמו מכיל את זה יתויק לבד.`, [[{ text: "↩ ביטול", data: `R:x:${id}` }]]);
