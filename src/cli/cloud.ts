@@ -2,7 +2,7 @@
 // mounted from Secret Manager by the deploy script. Cloud Run sets PORT.
 //   Telegram   TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_ALLOWED_USERS
 //   Database   DATABASE_URL (Turso), DATABASE_AUTH_TOKEN
-//   Models     ANTHROPIC_API_KEY (+ GEMINI_API_KEY), BUDGET_SOFT_USD, BUDGET_HARD_USD
+//   Models     ANTHROPIC_API_KEY (+ GEMINI_API_KEY), BUDGET_SOFT_USD, BUDGET_HARD_USD, TRACE_SINK=stdout
 //   Google     GCP_PROJECT, GCS_BUCKET, TASKS_LOCATION, TASKS_QUEUE, SERVICE_URL, TASKS_INVOKER
 //   OneDrive   GRAPH_CLIENT_ID, GRAPH_REFRESH_SECRET (secret name, default graph-refresh),
 //              WORKBOOK (this year's book in Apps/expense-agent/), BOOKS (every book, ';'-separated, default WORKBOOK)

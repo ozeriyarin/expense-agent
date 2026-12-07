@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 // Built at runtime so no account-shaped literal sits in the source (the guard would block it).
 const ACCT = ["12", "345", "678901"].join("-");
-import { InMemoryRedactingExporter, JsonlRedactingExporter, createCore, createTracer, redact, redactText, runBatches, type Ladder, type Step } from "../../src/core/index.js";
+import { InMemoryRedactingExporter, JsonlRedactingExporter, StdoutRedactingExporter, createCore, createTracer, noopTracer, redact, redactText, runBatches, tracerFromEnv, type Ladder, type Step } from "../../src/core/index.js";
 import { FakeProvider } from "../../src/providers/fake.js";
 
 describe("redact (criterion 10)", () => {
@@ -74,5 +74,31 @@ describe("tracing (criterion 10)", () => {
     expect(line.attributes["error.type"]).toBe("Error");
     expect(line.attributes.merchant).toMatch(/^<merchant:/);
     expect(line.attributes.amount).toBe("<amt>");
+  });
+
+  it("writes one redacted JSON line per span to stdout with a Cloud Logging severity (spec v6 D2)", async () => {
+    const lines: string[] = [];
+    const tracer = createTracer(new StdoutRedactingExporter((l) => lines.push(l)));
+    await tracer.span("call", { merchant: "Secret Shop", amount: 99, costUsd: 0.002 }, async () => "ok");
+    await tracer.span("call", {}, async () => { throw new Error("nope"); }).catch(() => {});
+    await tracer.flush();
+    expect(lines).toHaveLength(2);
+    expect(lines.every((l) => l.endsWith("\n"))).toBe(true);
+    const [ok, bad] = lines.map((l) => JSON.parse(l));
+    expect(ok).toMatchObject({ severity: "DEBUG", event: "span", name: "call", status: "ok" });
+    expect(ok.attributes).toMatchObject({ amount: "<amt>", costUsd: 0.002 });
+    expect(lines[0]).not.toContain("Secret Shop");
+    expect(bad).toMatchObject({ severity: "ERROR", status: "error" });
+  });
+
+  it("picks the sink from TRACE_SINK, defaulting to local JSONL when a data folder is set", async () => {
+    expect(tracerFromEnv({})).toBe(noopTracer);
+    expect(tracerFromEnv({ TRACE_SINK: "none", EXPENSE_DATA_DIR: dir })).toBe(noopTracer);
+    expect(tracerFromEnv({ TRACE_SINK: "stdout" })).not.toBe(noopTracer);
+    const local = join(dir, "local");
+    expect(tracerFromEnv({ EXPENSE_DATA_DIR: local })).not.toBe(noopTracer);
+    expect(readdirSync(local)).toContain("traces");
+    expect(() => tracerFromEnv({ TRACE_SINK: "jsonl" })).toThrow(/needs EXPENSE_DATA_DIR/);
+    expect(() => tracerFromEnv({ TRACE_SINK: "loki" })).toThrow(/not one of/);
   });
 });

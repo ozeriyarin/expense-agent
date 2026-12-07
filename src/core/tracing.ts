@@ -58,6 +58,31 @@ export class JsonlRedactingExporter implements SpanExporter {
   async shutdown(): Promise<void> {}
 }
 
+/** One redacted JSON line per span on stdout, for Cloud Logging (spec v6-deploy D2); `severity` is read by Logging. */
+export class StdoutRedactingExporter implements SpanExporter {
+  constructor(private readonly write: (line: string) => void = (l) => { process.stdout.write(l); }) {}
+  export(spans: ReadableSpan[], done: (result: { code: number }) => void): void {
+    for (const s of spans) {
+      const e = toExported(s);
+      this.write(`${JSON.stringify({ severity: e.status === "error" ? "ERROR" : "DEBUG", event: "span", ...e })}\n`);
+    }
+    done({ code: 0 });
+  }
+  async shutdown(): Promise<void> {}
+}
+
+/**
+ * The tracer the CLIs use. TRACE_SINK: `stdout` (cloud), `jsonl` (files under `<dataDir>/traces`), `none`.
+ * Unset: jsonl when a data folder is known, else none (decision 2026-11-10: traces exported locally, redacted).
+ */
+export function tracerFromEnv(env: Record<string, string | undefined> = process.env, dataDir = env["EXPENSE_DATA_DIR"]): Tracer {
+  const sink = env["TRACE_SINK"] || (dataDir ? "jsonl" : "none");
+  if (sink === "stdout") return createTracer(new StdoutRedactingExporter());
+  if (sink === "jsonl" && dataDir) return createTracer(new JsonlRedactingExporter(join(dataDir, "traces")));
+  if (sink === "none") return noopTracer;
+  throw new Error(`TRACE_SINK=${sink} is not one of stdout, jsonl, none${sink === "jsonl" ? " (jsonl needs EXPENSE_DATA_DIR)" : ""}`);
+}
+
 export interface TracerHandle extends Tracer {
   provider: TracerProvider;
   flush(): Promise<void>;

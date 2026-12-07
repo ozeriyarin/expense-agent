@@ -3,7 +3,7 @@ import { join } from "node:path";
 import * as XLSX from "xlsx";
 import { parseCsv } from "../categorize/rules.js";
 import { parseAliases, taxonomyFromSheets, type Aliases, type Taxonomy } from "../categorize/taxonomy.js";
-import { createCore, type Core } from "../core/index.js";
+import { createCore, tracerFromEnv, type Core } from "../core/index.js";
 import type { Provider, ProviderName } from "../core/types.js";
 import type { Db } from "../db/client.js";
 import { callLogger, monthSpendSync } from "../db/spend.js";
@@ -51,6 +51,7 @@ export async function appCore(db: Db): Promise<Core> {
     budget: { softUsd: Number(process.env["BUDGET_SOFT_USD"] ?? 2), hardUsd: Number(process.env["BUDGET_HARD_USD"] ?? 3) },
     log: callLogger(db),
     syncSpend: monthSpendSync(db),
+    tracer: tracerFromEnv(),
   });
   core.budget.syncTo(await monthSpendSync(db)());
   return core;

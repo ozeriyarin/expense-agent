@@ -5,7 +5,7 @@
 // the questions and the approval to Telegram (the running bot handles the taps).
 import { join } from "node:path";
 import { telegramNotify } from "../month/notify.js";
-import { createCore } from "../core/index.js";
+import { createCore, tracerFromEnv } from "../core/index.js";
 import type { Provider, ProviderName } from "../core/types.js";
 import { openDb } from "../db/client.js";
 import { loadAliases } from "../db/aliases.js";
@@ -46,7 +46,7 @@ const providers: Partial<Record<ProviderName, Provider>> = {};
 if (process.env["ANTHROPIC_API_KEY"]) providers.anthropic = new AnthropicProvider();
 if (process.env["GEMINI_API_KEY"]) providers.gemini = new GeminiProvider();
 // Its own cap per run (--max-usd); every call still lands in call_log, so the bot's monthly cap counts it.
-const core = Object.keys(providers).length ? createCore({ providers, budget: { softUsd: maxUsd * 0.8, hardUsd: maxUsd }, log: callLogger(db) }) : undefined;
+const core = Object.keys(providers).length ? createCore({ providers, budget: { softUsd: maxUsd * 0.8, hardUsd: maxUsd }, log: callLogger(db), tracer: tracerFromEnv() }) : undefined;
 
 const token = process.env["TELEGRAM_BOT_TOKEN"];
 // The owner's private chat with the bot has the owner's user id, so the first allowed user is the default chat.
