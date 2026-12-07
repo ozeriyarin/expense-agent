@@ -40,6 +40,22 @@ export function taxonomyFromSheets(sheets: readonly SheetSnapshot[], aliases: Al
   return Object.fromEntries([...sets].map(([category, labels]) => [category, [...labels].sort((a, b) => a.localeCompare(b, "he"))]));
 }
 
+const HEBREW_PREFIX = "בהוכלמש";
+/** A label word equals the asked word, or is it with one Hebrew prefix letter ("בסופר" for "סופר"). */
+const sameWord = (labelWord: string, w: string) =>
+  labelWord === w || (labelWord.length === w.length + 1 && HEBREW_PREFIX.includes(labelWord[0]!) && labelWord.endsWith(w));
+
+/** The one label holding every asked word as a whole word ("סופר" -> "קניות בסופר"), within `category` when given; null if none or several. */
+export function labelForWords(taxonomy: Taxonomy, category: string | null, words: string): { category: string; subcategory: string } | null {
+  const asked = words.trim().split(/\s+/).filter(Boolean);
+  if (asked.length === 0 || asked.some((w) => w.length < 3)) return null;
+  const fits = (label: string) => { const parts = label.split(/\s+/); return asked.every((w) => parts.some((p) => sameWord(p, w))); };
+  const hits = Object.entries(taxonomy)
+    .filter(([c]) => !category || c === category)
+    .flatMap(([c, labels]) => labels.filter((l) => l !== "" && fits(l)).map((l) => ({ category: c, subcategory: l })));
+  return hits.length === 1 ? hits[0]! : null;
+}
+
 export function isKnownLabel(taxonomy: Taxonomy, category: string, subcategory: string): boolean {
   return subcategory !== "" && (taxonomy[category]?.includes(subcategory) ?? false);
 }

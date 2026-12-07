@@ -1,4 +1,4 @@
-import { isKnownLabel, type Taxonomy } from "../categorize/taxonomy.js";
+import { isKnownLabel, labelForWords, type Taxonomy } from "../categorize/taxonomy.js";
 import { CATEGORIES } from "../categorize/taxonomy.js";
 import type { Core } from "../core/index.js";
 import { speculate } from "../core/speculative.js";
@@ -205,7 +205,11 @@ export function createChat(deps: ChatDeps) {
   const perMonthLines = (p: PeriodTotals, pick: (t: Totals) => number) =>
     p.perMonth.size > 1 ? lines([...p.perMonth].map(([m, t]) => [monthList([m]), pick(t)] as [string, number]), 12) : "";
 
-  async function onQuery(chatId: number, it: Intent): Promise<void> {
+  async function onQuery(chatId: number, asked: Intent): Promise<void> {
+    // Safety net: "סופר" read as a business name is really the sheet line "קניות בסופר" when exactly one line contains it.
+    const line = asked.intent === "spending_query" && asked.merchantWords && !asked.subcategory?.trim()
+      ? labelForWords(deps.taxonomy, asked.category, asked.merchantWords) : null;
+    const it: Intent = line ? { ...asked, ...line, merchantWords: null } : asked;
     if (!it.from || !it.to || !ISO.test(it.from) || !ISO.test(it.to)) { await deps.tg.sendMessage(chatId, "על איזו תקופה? למשל \"בנובמבר\"."); return; }
     const sub = it.subcategory?.trim() || null;
     await setState(deps.db, chatId, "last_query", { intent: it.intent, from: it.from, to: it.to, category: it.category, subcategory: sub, merchantWords: it.merchantWords });

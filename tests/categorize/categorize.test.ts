@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { labelForWords } from "../../src/categorize/taxonomy.js";
 import { alwaysAsk, categorize, matchRule, parseRules, serializeRules, taxonomyFromSheets, type CatRow, type Rule } from "../../src/categorize/index.js";
 import { SYSTEM, cachedBlock, outputSchema } from "../../src/categorize/prompt.js";
 import { createCore, type Ladder, type Step } from "../../src/core/index.js";
@@ -189,5 +190,21 @@ describe("categorize pipeline", () => {
     await answerQuestion(db, q!.id, "סופר, מזון ופארם / פארם");
     const rowsAfter = await db.execute("SELECT categorized_by FROM transactions ORDER BY id");
     expect(rowsAfter.rows.map((x) => x["categorized_by"])).toEqual(["model", "owner"]);
+  });
+});
+
+describe("labelForWords", () => {
+  const tax = { "בלוק א": ["קניות בסופר", "תפזורת חנות", ""], "בלוק ב": ["סופר שכונתי", "קפה ומאפה"] };
+  it("finds the one label holding the word, a Hebrew prefix allowed", () => {
+    expect(labelForWords(tax, "בלוק א", "סופר")).toEqual({ category: "בלוק א", subcategory: "קניות בסופר" });
+  });
+  it("searches every block when none is named, and gives up on several hits", () => {
+    expect(labelForWords(tax, null, "סופר")).toBeNull();
+    expect(labelForWords(tax, null, "מאפה")).toEqual({ category: "בלוק ב", subcategory: "קפה ומאפה" });
+  });
+  it("never matches inside a word or on a short word", () => {
+    expect(labelForWords(tax, "בלוק א", "פזורת")).toBeNull();
+    expect(labelForWords(tax, null, "פז")).toBeNull();
+    expect(labelForWords(tax, null, "שופרסל")).toBeNull();
   });
 });

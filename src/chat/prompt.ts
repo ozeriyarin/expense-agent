@@ -43,6 +43,8 @@ Intents:
   Fill amount if given, merchantWords, date if given, and the new category and subcategory.
 - spending_query: they ask how much was spent ("כמה הוצאנו על מסעדות בנובמבר?").
   Fill from and to (whole months unless they say otherwise), and category, subcategory or merchantWords when named.
+  A word that is a sheet subcategory or part of one ("סופר" for "קניות בסופר") goes in subcategory, copied exactly
+  from the reference; merchantWords is only for a business name ("שופרסל", "ארומה").
   With no period named, use the current month from its first day to today. A year ("לאורך 2026", "השנה") is
   January 1 to December 31 of that year.
 - income_query: they ask how much came in ("כמה הכנסנו?", "כמה נכנס בנובמבר?", "מה היו ההכנסות השנה?"); a named income

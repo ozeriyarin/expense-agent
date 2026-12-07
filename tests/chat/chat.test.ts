@@ -464,4 +464,19 @@ describe("past months from the workbook", () => {
     await say("כמה חסכנו");
     expect(tg.sent[0]!.text).toMatch(/חסכנו: 1,000 ₪\n• ינואר 2026: 1,000 ₪/);
   });
+
+  it("a sheet-line word read as a business name still answers from the line (bug 2026-12-07)", async () => {
+    const FOOD = "סופר, מזון ופארם";
+    const oct = sheetTotals({ L33: { label: "קניות בסופר" }, N33: { value: 432.15 } })!;
+    const asked = { intent: "spending_query", from: "2026-10-01", to: "2026-10-31", category: FOOD, merchantWords: "סופר" } as const;
+    const { tg, say } = await setup({ "סופר": asked }, [], new Map([["2026-10", oct]]));
+    await say("סופר");
+    expect(tg.sent[0]!.text).toContain(`${FOOD} / קניות בסופר: 432.15 ₪`);
+  });
+
+  it("a real business name still searches single rows", async () => {
+    const { tg, say } = await setup({ "שופרסל": { intent: "spending_query", from: "2026-10-01", to: "2026-10-31", merchantWords: "שופרסל" } });
+    await say("שופרסל");
+    expect(tg.sent[0]!.text).toContain("לא מצאתי שורות מסווגות");
+  });
 });
