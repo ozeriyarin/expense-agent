@@ -446,6 +446,19 @@ describe("past months from the workbook", () => {
     expect(tg.sent[0]!.text).toMatch(/מאזן: 8,650 ₪/);
   });
 
+  it("income is the income block only, not the expenses (bug 2026-12-07)", async () => {
+    const { tg, say } = await setup({ "כמה הכנסנו": { intent: "income_query", from: "2026-01-01", to: "2026-01-31" } }, [], ledger);
+    await say("כמה הכנסנו");
+    expect(tg.sent[0]!.text).toMatch(/הכנסנו: 10,000 ₪\n• משכורת: 10,000 ₪/);
+    expect(tg.sent[0]!.text).not.toMatch(/הוצאות/);
+  });
+
+  it("income can name one line", async () => {
+    const { tg, say } = await setup({ "משכורת": { intent: "income_query", from: "2026-01-01", to: "2026-01-31", subcategory: "משכורת" } }, [], ledger);
+    await say("משכורת");
+    expect(tg.sent[0]!.text).toMatch(/הכנסות \/ משכורת: 10,000 ₪/);
+  });
+
   it("savings are the savings block only, with a line per month", async () => {
     const { tg, say } = await setup({ "כמה חסכנו": { intent: "savings_query", from: "2026-01-01", to: "2026-02-28" } }, [], ledger);
     await say("כמה חסכנו");

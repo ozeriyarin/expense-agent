@@ -57,7 +57,7 @@ export const HELP = [
   "• תיקון סכום של שורה שהוספת: \"הקפה זה 22\", או הכפתור ✏️ מתחת לשורה",
   "• העברה לשורה אחרת בגיליון: \"ה-75 מאתמול זה מאפיה\"",
   "• שאלה: \"כמה הוצאנו על מסעדות בנובמבר?\", \"כמה על מסעדות לאורך 2026?\"",
-  "• \"מה המאזן שלנו?\" (הכנסות פחות חסכונות והוצאות, כמו בגיליון), \"כמה חסכנו השנה?\"",
+  "• \"מה המאזן שלנו?\" (הכנסות פחות חסכונות והוצאות, כמו בגיליון), \"כמה הכנסנו בנובמבר?\", \"כמה חסכנו השנה?\"",
   "• \"שאלות\" כדי לראות את השאלות הפתוחות שלי",
   "• \"חוקים\" לרשימת החוקים (או \"חוקים זארה\" לחיפוש), ❌ מכבה חוק; \"חוק חדש\" כדי להוסיף",
 ].join("\n");
@@ -234,6 +234,14 @@ export function createChat(deps: ChatDeps) {
       await deps.tg.sendMessage(chatId, `${head} · מאזן: ${money(b.balance)}\nהכנסות ${money(b.income)} · חסכונות ${money(b.savings)} · הוצאות ${money(b.expenses)}${months ? `\n${months}` : ""}${coverage(p)}`);
       return;
     }
+    if (it.intent === "income_query") {
+      const income = p.totals[INCOME] ?? {};
+      const total = sub ? income[sub] ?? 0 : sum(income);
+      const what = sub ? `${INCOME} / ${sub}` : "הכנסנו";
+      const detail = perMonthLines(p, (t) => (sub ? t[INCOME]?.[sub] ?? 0 : sum(t[INCOME]))) || (sub ? "" : lines(Object.entries(income)));
+      await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(total)}${detail ? `\n${detail}` : ""}${coverage(p)}`);
+      return;
+    }
     if (it.intent === "savings_query") {
       const total = sum(p.totals[SAVINGS]);
       const detail = perMonthLines(p, (t) => sum(t[SAVINGS])) || lines(Object.entries(p.totals[SAVINGS] ?? {}));
@@ -359,7 +367,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     if (intent.intent === "add_row") await onAddRow(chatId, user, intent);
     else if (intent.intent === "fix") await onFix(chatId, user, intent, recent, text);
     else if (intent.intent === "correction") await onCorrection(chatId, user, intent);
-    else if (intent.intent === "spending_query" || intent.intent === "balance_query" || intent.intent === "savings_query") await onQuery(chatId, intent);
+    else if (["spending_query", "income_query", "balance_query", "savings_query"].includes(intent.intent)) await onQuery(chatId, intent);
     else await deps.tg.sendMessage(chatId, HELP);
     log("chat.replied", { intent: intent.intent, replyMs: Date.now() - replyStarted, totalMs: Date.now() - started });
   }

@@ -7,7 +7,7 @@ import type { CallRequest } from "../core/types.js";
  * reliably. Code checks the fields each intent needs.
  */
 export const intentSchema = z.object({
-  intent: z.enum(["add_row", "fix", "correction", "spending_query", "balance_query", "savings_query", "other"]),
+  intent: z.enum(["add_row", "fix", "correction", "spending_query", "income_query", "balance_query", "savings_query", "other"]),
   /** fix: the id of the recent chat row the message changes, from the "recent rows" list. */
   rowId: z.number().nullable(),
   /** add_row / correction / fix: the day the money moved, YYYY-MM-DD, resolved from words like "אתמול". */
@@ -41,16 +41,19 @@ Intents:
   people buy the same thing twice.
 - correction: they say an existing row is in the wrong place ("ה-75 מאתמול זה מאפיה", "שופרסל זה השלמות במכולת").
   Fill amount if given, merchantWords, date if given, and the new category and subcategory.
-- spending_query: they ask how much was spent or received ("כמה הוצאנו על מסעדות בנובמבר?").
+- spending_query: they ask how much was spent ("כמה הוצאנו על מסעדות בנובמבר?").
   Fill from and to (whole months unless they say otherwise), and category, subcategory or merchantWords when named.
   With no period named, use the current month from its first day to today. A year ("לאורך 2026", "השנה") is
   January 1 to December 31 of that year.
+- income_query: they ask how much came in ("כמה הכנסנו?", "כמה נכנס בנובמבר?", "מה היו ההכנסות השנה?"); a named income
+  line ("כמה משכורת קיבלנו?") goes in subcategory. Fill from and to like a spending_query.
 - balance_query: they ask for the balance, what is left after everything ("מה המאזן שלנו?", "כמה נשאר לנו בנובמבר?").
   Fill from and to like a spending_query.
 - savings_query: they ask how much they saved or invested ("כמה חסכנו השנה?", "כמה הפקדנו לחסכון?").
   Fill from and to like a spending_query.
   A short follow-up ("ובדצמבר?", "ולגבי נובמבר?", "ועל קפה?") repeats the "previous question", keeps its intent,
-  and changes only what it names.
+  and changes only what it names. A question that names another kind (spent, came in, saved, balance) is a new
+  question with that kind's intent, not a follow-up.
 - other: anything else, including greetings and requests the assistant cannot do.
 
 Rules:
