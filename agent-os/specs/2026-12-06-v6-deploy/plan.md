@@ -35,7 +35,7 @@ the owner's cloud setup, then the deploy and the acceptance run. Each phase ends
 
 ## Phase C: owner setup (Yarin, with exact commands from Claude)
 12. Turso: create the DB near `europe-west1`, `turso db import` of a WAL copy of the local DB, token.
-13. GCP (existing project): bucket with lifecycle 400 days, service account for Scheduler/Tasks, queue, secrets.
+13. GCP (own new project, Yarin 2026-12-07): bucket with lifecycle 400 days, service account for Scheduler/Tasks, queue, secrets.
 14. Azure: app registration named `expense-agent` (personal accounts, public client, `Files.ReadWrite.AppFolder` +
     `offline_access`), `npm run graph:login`, store the token; move the workbooks into `Apps/expense-agent/`.
 15. Local `.env` points at Turso; `npm run migrate:data`; local bot stopped.

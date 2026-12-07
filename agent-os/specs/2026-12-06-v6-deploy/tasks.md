@@ -18,10 +18,10 @@ Numbers follow `plan.md`. A task is done when its tests pass, typecheck is clean
 - [x] 11. `scripts/deploy.ps1`; vault pause/resume scripts; Hosting and costs row (2026-12-07, 6f9bf52: steps all|queue|service|url|scheduler|webhook; non-secret settings in git-ignored `.env.deploy`, template `scripts/deploy.env.example`; queue runs one task at a time with no automatic re-run; a redeploy keeps the real SERVICE_URL. Parse-checked only; the first real run is task 16, by Yarin)
 
 ## Phase C: owner setup
-- [ ] 12. Turso DB + import + token
+- [x] 12. Turso DB + import + token (2026-12-07: WAL copy of the local DB imported as `expense-agent` from WSL; the token waits in a local file until task 13 stores it as the `turso-db` secret)
 - [ ] 13. GCP bucket, service account, queue, secrets
 - [ ] 14. Azure app, `graph:login`, workbooks moved to `Apps/expense-agent/`
-- [ ] 15. Local `.env` on Turso, `migrate:data`, local bot stopped
+- [x] 15. Local `.env` on Turso, `migrate:data`, local bot stopped (2026-12-07: done right after 12; the PC bot now runs on Turso and answered November's total correctly. migrate:data was already in the imported copy. The bot stays on until the cloud deploy, task 16)
 
 ## Phase D: deploy and acceptance
 - [ ] 16. Deploy; acceptance criteria 1-9
