@@ -102,8 +102,15 @@ export async function walk<T>(step: Step, request: CallRequest<T>, ctx: WalkCont
           );
           const costUsd = costOf(result.usage, rung.model);
           ctx.budget.record(costUsd);
-          await tracer.span("hook.postCall", { step, model: rung.model, costUsd }, async () => {
-            for (const hook of ctx.hooks.postCall) await hook({ ...hookCtx, result, costUsd });
+          await tracer.span("hook.postCall", { step, model: rung.model, costUsd }, async (s) => {
+            // The call is done and paid: a failing hook (e.g. the call_log write) must never retry it.
+            for (const hook of ctx.hooks.postCall) {
+              try { await hook({ ...hookCtx, result, costUsd }); }
+              catch (error) {
+                s.setAttributes({ "hook.error": error instanceof Error ? error.name : typeof error });
+                console.error(`postCall hook failed after a paid ${step} call: ${error instanceof Error ? error.message : String(error)}`);
+              }
+            }
           });
           walkSpan.setAttributes({ "result.model": rung.model, "result.tries": tries, attemptsBefore: attempts.length });
           return result;

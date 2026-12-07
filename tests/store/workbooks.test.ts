@@ -8,12 +8,12 @@ import type { ExtraLabel } from "../../src/db/extra-labels.js";
 const SUPER = "סופר, מזון ופארם";
 const FUN = "פנאי ובילויים";
 
-function book(months: Record<string, [string, string, number][]>): Uint8Array {
+function book(months: Record<string, ([string, string, number] | [string, string, number, string])[]>): Uint8Array {
   const wb = XLSX.utils.book_new();
   for (const [name, cells] of Object.entries(months)) {
     const ws: XLSX.WorkSheet = { "!ref": "A1:Z50" };
-    for (const [labelRef, valueRef, value] of cells) {
-      ws[labelRef] = { t: "s", v: labelRef.startsWith("L") ? "קניות בסופר" : "בתי קפה" };
+    for (const [labelRef, valueRef, value, label] of cells) {
+      ws[labelRef] = { t: "s", v: label ?? (labelRef.startsWith("L") ? "קניות בסופר" : "בתי קפה") };
       ws[valueRef] = { t: "n", v: value };
     }
     XLSX.utils.book_append_sheet(wb, ws, name);
@@ -75,6 +75,16 @@ describe("WorkbookCache (spec v6 D8)", () => {
     expect(taxonomy).toBe(cache.taxonomy);
     expect([...ledger.keys()].sort()).toEqual(["2026-05", "2026-07"]);
     expect(ledger.get("2026-05")![SUPER]!["קניות בסופר"]).toBe(150);
+  });
+
+  it("a reload never moves a label already offered: menu buttons point at positions", async () => {
+    const { cache, mem } = await setup([{ category: FUN, label: "סדנאות", month: "2026-12", createdBy: "owner" }]);
+    const before = [...cache.taxonomy[FUN]!];
+    // A new row above the old one in the sheet: sheet order would put it first.
+    await mem.write("books 2026.xlsx", book({ "מאי": [["P33", "R33", 5, "אטרקציות"], ["P34", "R34", 45]] }));
+    await cache.refresh();
+    expect(cache.taxonomy[FUN]!.slice(0, before.length)).toEqual(before);
+    expect(cache.taxonomy[FUN]).toContain("אטרקציות");
   });
 
   it("a failed check or read keeps what is in memory", async () => {

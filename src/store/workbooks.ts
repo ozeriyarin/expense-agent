@@ -56,8 +56,11 @@ export class WorkbookCache {
     // Swap in place only after everything parsed, so a failed read leaves the old state whole.
     this.ledger.clear();
     for (const [k, v] of ledger) this.ledger.set(k, v);
-    for (const k of Object.keys(this.taxonomy)) delete this.taxonomy[k];
-    Object.assign(this.taxonomy, taxonomy);
+    // Menu buttons carry a label's position, so a reload only appends: a label already offered keeps its place.
+    for (const [category, labels] of Object.entries(taxonomy)) {
+      const list = (this.taxonomy[category] ??= []);
+      for (const l of labels) if (!list.includes(l)) list.push(l);
+    }
     this.skipped = skipped;
     this.tags = tags;
     this.o.log?.("workbooks.loaded", { books: books.length, months: ledger.size });

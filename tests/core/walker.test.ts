@@ -122,6 +122,20 @@ describe("hooks (criterion 5)", () => {
     expect(e.meta["amount"]).toBe("<amt>");
     expect(e.meta["category"]).toBe("food");
   });
+
+  it("a failing postCall hook (the call_log write) never repeats a paid call", async () => {
+    const fake = new FakeProvider("fake", [{ text: "first" }, { text: "second" }]);
+    const errors: unknown[] = [];
+    const spy = console.error;
+    console.error = (m: unknown) => { errors.push(m); };
+    try {
+      const core = createCore({ providers: { fake }, budget: { softUsd: 2, hardUsd: 3 }, ladders, log: async () => { throw new Error("db down"); } });
+      const r = await core.call("guard", { user: "coffee 18" });
+      expect(r.text).toBe("first");
+      expect(fake.calls).toHaveLength(1);
+      expect(String(errors[0])).toMatch(/db down/);
+    } finally { console.error = spy; }
+  });
 });
 
 describe("budget in the walker (criterion 7)", () => {

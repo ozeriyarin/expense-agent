@@ -370,7 +370,10 @@ export interface ApproveDeps {
 export async function approveMonth(db: Db, month: string, deps: ApproveDeps, today: string): Promise<string> {
   const run = await getRun(db, month);
   // Runs reviewed before the store kept an absolute path; such a key is refused by the store and counts as missing.
-  const hasReview = run?.reviewPath ? await deps.books.exists(run.reviewPath).catch(() => false) : false;
+  // Only that refusal counts as missing; OneDrive or disk errors go up so the reply names the real problem.
+  const hasReview = run?.reviewPath
+    ? await deps.books.exists(run.reviewPath).catch((e: unknown) => { if (/bad store key/.test(String(e))) return false; throw e; })
+    : false;
   if (run?.stage !== "review" || !run.reviewPath || !hasReview) return `${monthName(month)}: אין עותק לבדיקה שמחכה לאישור.`;
   const current = await deps.books.read(deps.workbook);
   await deps.backups.write(`workbook-before-${month}-${today}.xlsx`, current);

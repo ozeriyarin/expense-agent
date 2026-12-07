@@ -89,24 +89,43 @@ export function createHandler(deps: ServerDeps): (req: ServerRequest) => Promise
   };
 }
 
-/** What a task does: the shared month actions, with the reply sent to the chat that asked. */
+/** Telegram refuses messages over 4096 characters. */
+export const TG_MAX_TEXT = 4096;
+
+/**
+ * What a task does: the shared month actions, with the reply sent to the chat that asked. A finished task always
+ * answers 2xx: a failed reply is logged, never re-run by Cloud Tasks (a retry would run the whole month again).
+ */
 export function taskRunners(
   actions: { run: (month: string, chatId: number) => Promise<string>; approve: (month: string) => Promise<string>; remind: (owner: number | undefined) => Promise<unknown> },
   tg: TelegramApi,
   ownerChat: number | undefined,
+  log: (event: string, data: Record<string, unknown>) => void = () => {},
 ): ServerDeps["tasks"] {
+  const reply = async (chatId: number, text: string) => {
+    const clipped = text.length > TG_MAX_TEXT ? `${text.slice(0, TG_MAX_TEXT - 2)}\n…` : text;
+    try { await tg.sendMessage(chatId, clipped); }
+    catch (error) { log("task.reply_failed", { message: error instanceof Error ? error.message : String(error) }); }
+  };
   return {
-    month: async ({ month, chatId }) => { await tg.sendMessage(chatId, await actions.run(month, chatId)); },
-    approve: async ({ month, chatId }) => { await tg.sendMessage(chatId, await actions.approve(month)); },
+    month: async ({ month, chatId }) => { await reply(chatId, await actions.run(month, chatId)); },
+    approve: async ({ month, chatId }) => { await reply(chatId, await actions.approve(month)); },
     remind: async () => { await actions.remind(ownerChat); },
   };
 }
 
 /** In the cloud ▶ and ✓ only queue the work and answer at once (D4); the task's reply comes as a new message. */
-export function queuedMonthHooks(enqueue: (task: Task) => Promise<void>) {
+export function queuedMonthHooks(enqueue: (task: Task) => Promise<void>, log: (event: string, data: Record<string, unknown>) => void = () => {}) {
+  const queue = async (task: Task, started: string) => {
+    try { await enqueue(task); return started; }
+    catch (error) {
+      log("task.enqueue_failed", { kind: task.kind, message: error instanceof Error ? error.message : String(error) });
+      return "לא הצלחתי להתחיל את זה בענן. נסו שוב בעוד דקה; אם זה חוזר, הפרטים בלוג.";
+    }
+  };
   return {
-    onRunMonth: async (month: string, chatId: number) => { await enqueue({ kind: "month", month, chatId }); return "הריצה התחילה ברקע, ההודעות יגיעו כאן."; },
-    onApproveMonth: async (month: string, chatId: number) => { await enqueue({ kind: "approve", month, chatId }); return "מאשר ומחליף… התשובה תגיע כאן."; },
+    onRunMonth: (month: string, chatId: number) => queue({ kind: "month", month, chatId }, "הריצה התחילה ברקע, ההודעות יגיעו כאן."),
+    onApproveMonth: (month: string, chatId: number) => queue({ kind: "approve", month, chatId }, "מאשר ומחליף… התשובה תגיע כאן."),
   };
 }
 

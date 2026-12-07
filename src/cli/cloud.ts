@@ -68,7 +68,7 @@ const actions = monthActions({
 // ▶ and ✓ only queue a task and answer at once (D4); the task request runs the work and replies in the chat.
 const chat = createChat({
   db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger,
-  refreshLedger: () => workbooks.refresh(), exports, log, ...queuedMonthHooks((task) => queue.enqueue(task)),
+  refreshLedger: () => workbooks.refresh(), exports, log, ...queuedMonthHooks((task) => queue.enqueue(task), log),
 });
 
 const handler = createHandler({
@@ -76,7 +76,7 @@ const handler = createHandler({
   webhookSecret: need("TELEGRAM_WEBHOOK_SECRET"),
   handleUpdate: (u) => chat.handle(u),
   verifyTaskToken: oidcVerifier({ audience: serviceUrl, invoker }),
-  tasks: taskRunners(actions, tg, ownerChat),
+  tasks: taskRunners(actions, tg, ownerChat, log),
   log,
 });
 const port = Number(process.env["PORT"] ?? 8080);

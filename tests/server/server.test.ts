@@ -112,6 +112,26 @@ describe("cloud wiring", () => {
     expect(tg.sent.map((s) => `${s.chatId} ${s.text}`)).toEqual(["5 ran 2026-12", "6 approved 2026-12"]);
     expect(reminded).toEqual([111]);
   });
+
+  it("a finished task answers OK even when the reply fails, and long replies are cut to Telegram's limit", async () => {
+    const tg = new FakeTelegram();
+    const logged: string[] = [];
+    const runs: string[] = [];
+    const runners = taskRunners({ run: async (m) => { runs.push(m); return "x".repeat(5000); }, approve: async () => "ok", remind: async () => {} }, tg, 1, (e) => logged.push(e));
+    await runners.month({ month: "2026-12", chatId: 5 });
+    expect(tg.sent[0]!.text.length).toBeLessThanOrEqual(4096);
+    tg.sendMessage = async () => { throw new Error("telegram 400"); };
+    await expect(runners.month({ month: "2026-12", chatId: 5 })).resolves.toBeUndefined();
+    expect(logged).toEqual(["task.reply_failed"]);
+    expect(runs).toHaveLength(2);
+  });
+
+  it("▶ answers with a retry hint when the queue refuses, instead of staying silent", async () => {
+    const logged: string[] = [];
+    const hooks = queuedMonthHooks(async () => { throw new Error("403"); }, (e) => logged.push(e));
+    expect(await hooks.onRunMonth("2026-12", 5)).toMatch(/לא הצלחתי/);
+    expect(logged).toEqual(["task.enqueue_failed"]);
+  });
 });
 
 describe("node:http wrapper", () => {
