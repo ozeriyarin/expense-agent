@@ -47,21 +47,27 @@ if ($Step -in "all", "service") {
   # A redeploy keeps the real URL; only the first deploy waits for the url step.
   $known = gcloud run services describe $service --region $region --format "value(status.url)" 2>$null
   $serviceUrl = if ($known) { "$known".Trim() } else { "pending" }
-  $envVars = @(
-    "TELEGRAM_ALLOWED_USERS=$(Need 'TELEGRAM_ALLOWED_USERS')",
-    "GCP_PROJECT=$project", "GCS_BUCKET=$(Need 'GCS_BUCKET')", "TASKS_LOCATION=$region", "TASKS_QUEUE=$queue",
-    "TASKS_INVOKER=$invoker", "GRAPH_CLIENT_ID=$(Need 'GRAPH_CLIENT_ID')", "GRAPH_REFRESH_SECRET=$(Need 'GRAPH_REFRESH_SECRET')",
-    "WORKBOOK=$(Need 'WORKBOOK')", "BOOKS=$(Need 'BOOKS')", "DATABASE_URL=$(Need 'DATABASE_URL')",
-    "BUDGET_SOFT_USD=$(Need 'BUDGET_SOFT_USD')", "BUDGET_HARD_USD=$(Need 'BUDGET_HARD_USD')", "TRACE_SINK=stdout",
-    "SERVICE_URL=$serviceUrl"
-  ) -join "@"
+  $vars = [ordered]@{
+    TELEGRAM_ALLOWED_USERS = Need 'TELEGRAM_ALLOWED_USERS'
+    GCP_PROJECT = $project; GCS_BUCKET = Need 'GCS_BUCKET'; TASKS_LOCATION = $region; TASKS_QUEUE = $queue
+    TASKS_INVOKER = $invoker; GRAPH_CLIENT_ID = Need 'GRAPH_CLIENT_ID'; GRAPH_REFRESH_SECRET = Need 'GRAPH_REFRESH_SECRET'
+    WORKBOOK = Need 'WORKBOOK'; BOOKS = Need 'BOOKS'; DATABASE_URL = Need 'DATABASE_URL'
+    BUDGET_SOFT_USD = Need 'BUDGET_SOFT_USD'; BUDGET_HARD_USD = Need 'BUDGET_HARD_USD'; TRACE_SINK = "stdout"
+    SERVICE_URL = $serviceUrl
+  }
+  # A YAML file (each value a JSON string) survives any character in a value: '@' in emails, ';' and Hebrew in BOOKS.
+  $envFile = Join-Path ([IO.Path]::GetTempPath()) "expense-agent-env.yaml"
+  $yaml = ($vars.GetEnumerator() | ForEach-Object { "$($_.Key): $(ConvertTo-Json ([string]$_.Value) -Compress)" }) -join "`n"
+  [IO.File]::WriteAllText($envFile, $yaml, [Text.UTF8Encoding]::new($false))
   $secrets = @(
     "ANTHROPIC_API_KEY=anthropic-key:latest", "GEMINI_API_KEY=gemini-key:latest", "TELEGRAM_BOT_TOKEN=telegram-bot:latest",
     "TELEGRAM_WEBHOOK_SECRET=telegram-webhook:latest", "DATABASE_AUTH_TOKEN=turso-db:latest"
   ) -join ","
   gcloud run deploy $service --source $root --region $region --service-account $runAccount `
     --min-instances 0 --max-instances 1 --memory (Need "RUN_MEMORY") --timeout 15m --allow-unauthenticated `
-    --set-env-vars "^@^$envVars" --set-secrets $secrets
+    --env-vars-file $envFile --set-secrets $secrets
+  # Remove-Item is a cmdlet, so $LASTEXITCODE still holds gcloud's exit code for Assert-Ok.
+  Remove-Item $envFile -ErrorAction SilentlyContinue
   Assert-Ok "build and deploy the service"
 }
 
