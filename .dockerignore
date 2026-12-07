@@ -1,0 +1,21 @@
+# Only package files, tsconfig and src go into the image; never data, secrets or local tooling.
+.git
+.githooks
+.claude
+.env
+.env.*
+node_modules
+dist
+coverage
+tests
+agent-os
+docs
+scripts
+*.xlsx
+*.xls
+*.csv
+*.db
+*.db-journal
+*.sqlite
+traces
+exports
