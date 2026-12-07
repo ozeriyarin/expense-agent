@@ -1,0 +1,79 @@
+# Deploys the cloud bot (spec v6-deploy D3-D6, D12). Yarin runs it; Claude never deploys.
+# Settings: .env.deploy next to the repo root (git-ignored; template scripts/deploy.env.example). Secrets stay in Secret Manager.
+# Usage: scripts/deploy.ps1 [-Step all|queue|service|url|scheduler|webhook]
+param([ValidateSet("all", "queue", "service", "url", "scheduler", "webhook")][string]$Step = "all")
+$ErrorActionPreference = "Stop"
+$root = Split-Path $PSScriptRoot -Parent
+
+$cfgFile = Join-Path $root ".env.deploy"
+if (-not (Test-Path $cfgFile)) { throw "Missing $cfgFile (copy scripts/deploy.env.example and fill it in)." }
+$cfg = @{}
+foreach ($line in Get-Content $cfgFile) {
+  if ($line -match '^\s*([A-Z_]+)\s*=\s*(.*)$') { $cfg[$Matches[1]] = $Matches[2].Trim() }
+}
+function Need($name) { if (-not $cfg[$name]) { throw "$name is empty in .env.deploy" }; return $cfg[$name] }
+
+$project = Need "GCP_PROJECT"
+$region = Need "REGION"
+$service = "expense-agent"
+$queue = Need "TASKS_QUEUE"
+$runAccount = Need "RUN_SERVICE_ACCOUNT"
+$invoker = Need "TASKS_INVOKER"
+$job = "expense-remind"
+gcloud config set project $project --quiet | Out-Null
+
+function Get-ServiceUrl { (gcloud run services describe $service --region $region --format "value(status.url)").Trim() }
+
+if ($Step -in "all", "queue") {
+  Write-Host "== queue ${queue}: one task at a time, no automatic re-runs (a re-run repeats a whole month)"
+  $exists = gcloud tasks queues describe $queue --location $region --format "value(name)" 2>$null
+  $verb = if ($exists) { "update" } else { "create" }
+  gcloud tasks queues $verb $queue --location $region --max-concurrent-dispatches 1 --max-attempts 1
+}
+
+if ($Step -in "all", "service") {
+  Write-Host "== service ${service}: build from the Dockerfile, max 1 instance, 15 min requests"
+  # A redeploy keeps the real URL; only the first deploy waits for the url step.
+  $known = gcloud run services describe $service --region $region --format "value(status.url)" 2>$null
+  $serviceUrl = if ($known) { "$known".Trim() } else { "pending" }
+  $envVars = @(
+    "TELEGRAM_ALLOWED_USERS=$(Need 'TELEGRAM_ALLOWED_USERS')",
+    "GCP_PROJECT=$project", "GCS_BUCKET=$(Need 'GCS_BUCKET')", "TASKS_LOCATION=$region", "TASKS_QUEUE=$queue",
+    "TASKS_INVOKER=$invoker", "GRAPH_CLIENT_ID=$(Need 'GRAPH_CLIENT_ID')", "GRAPH_REFRESH_SECRET=$(Need 'GRAPH_REFRESH_SECRET')",
+    "WORKBOOK=$(Need 'WORKBOOK')", "BOOKS=$(Need 'BOOKS')", "DATABASE_URL=$(Need 'DATABASE_URL')",
+    "BUDGET_SOFT_USD=$(Need 'BUDGET_SOFT_USD')", "BUDGET_HARD_USD=$(Need 'BUDGET_HARD_USD')", "TRACE_SINK=stdout",
+    "SERVICE_URL=$serviceUrl"
+  ) -join "@"
+  $secrets = @(
+    "ANTHROPIC_API_KEY=anthropic-key:latest", "GEMINI_API_KEY=gemini-key:latest", "TELEGRAM_BOT_TOKEN=telegram-bot:latest",
+    "TELEGRAM_WEBHOOK_SECRET=telegram-webhook:latest", "DATABASE_AUTH_TOKEN=turso-db:latest"
+  ) -join ","
+  gcloud run deploy $service --source $root --region $region --service-account $runAccount `
+    --min-instances 0 --max-instances 1 --memory (Need "RUN_MEMORY") --timeout 15m --allow-unauthenticated `
+    --set-env-vars "^@^$envVars" --set-secrets $secrets
+}
+
+if ($Step -eq "url" -or ($Step -in "all", "service" -and $serviceUrl -eq "pending")) {
+  $url = Get-ServiceUrl
+  Write-Host "== SERVICE_URL = $url (also the audience of every task token)"
+  gcloud run services update $service --region $region --update-env-vars "SERVICE_URL=$url" | Out-Null
+}
+
+if ($Step -in "all", "scheduler") {
+  $url = Get-ServiceUrl
+  Write-Host "== scheduler ${job}: the reminder on the 1st, 09:00 Israel time"
+  $exists = gcloud scheduler jobs describe $job --location $region --format "value(name)" 2>$null
+  $verb = if ($exists) { "update" } else { "create" }
+  gcloud scheduler jobs $verb http $job --location $region --schedule "0 9 1 * *" --time-zone "Asia/Jerusalem" `
+    --uri "$url/tasks/remind" --http-method POST --oidc-service-account-email $invoker --oidc-token-audience $url
+}
+
+if ($Step -in "all", "webhook") {
+  $url = Get-ServiceUrl
+  Write-Host "== Telegram webhook -> $url/telegram (the PC bot refuses to start while this is set)"
+  $bot = gcloud secrets versions access latest --secret telegram-bot
+  $hook = gcloud secrets versions access latest --secret telegram-webhook
+  $body = @{ url = "$url/telegram"; secret_token = $hook; allowed_updates = @("message", "callback_query"); drop_pending_updates = $false } | ConvertTo-Json
+  $r = Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$bot/setWebhook" -ContentType "application/json" -Body $body
+  Write-Host "   Telegram says: ok=$($r.ok) $($r.description)"
+}
