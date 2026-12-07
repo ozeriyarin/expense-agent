@@ -162,6 +162,11 @@ export class GraphStore implements Store {
     return (await walk(base)).sort();
   }
 
+  /** The app folder itself; Microsoft creates `Apps/<app name>/` on this first request (graph:login makes it once). */
+  async appFolder(): Promise<{ name: string; webUrl?: string }> {
+    return (await (await this.request(APPROOT, "onedrive app folder")).json()) as { name: string; webUrl?: string };
+  }
+
   /** Read then write: the workbooks are a few hundred KB, and Graph's own copy is asynchronous (202 + polling). */
   async copy(from: string, to: string): Promise<void> {
     await this.write(to, await this.read(from));

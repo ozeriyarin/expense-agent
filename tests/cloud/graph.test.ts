@@ -199,6 +199,19 @@ describe("GraphStore", () => {
   });
 });
 
+describe("GraphStore.appFolder", () => {
+  it("opens the app folder with the access token, which makes Microsoft create it", async () => {
+    const seen: { url: string; auth?: string }[] = [];
+    const fetch: Fetch = async (url, init) => {
+      seen.push({ url, auth: (init?.headers as Record<string, string> | undefined)?.authorization });
+      return json({ name: "expense-agent", webUrl: "https://onedrive.example/apps/expense-agent", folder: {} });
+    };
+    const auth: GraphAuth = { access: async () => "tok", invalidate: () => {} };
+    expect(await new GraphStore({ auth, fetch }).appFolder()).toMatchObject({ name: "expense-agent" });
+    expect(seen).toEqual([{ url: "https://graph.microsoft.com/v1.0/me/drive/special/approot", auth: "Bearer tok" }]);
+  });
+});
+
 describe("deviceLogin", () => {
   function fakeDevice(answers: Response[]) {
     const seen: { url: string; form: Record<string, string> }[] = [];
