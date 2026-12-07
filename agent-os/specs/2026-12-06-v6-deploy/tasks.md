@@ -14,7 +14,7 @@ Numbers follow `plan.md`. A task is done when its tests pass, typecheck is clean
 - [x] 9. `TRACE_SINK=stdout` (2026-12-07, 243 tests; `StdoutRedactingExporter` + `tracerFromEnv` (stdout / jsonl / none, jsonl by default when EXPENSE_DATA_DIR is set). Found: no CLI ever created a tracer, so no traces were written before; now the bot, the cloud service and `npm run month` trace every model call.)
 
 ## Phase B: packaging
-- [ ] 10. Dockerfile + .dockerignore (image builds locally)
+- [x] 10. Dockerfile + .dockerignore (image builds locally) (2026-12-07: two-stage Node 22 slim, production deps only, user `node`, TRACE_SINK=stdout; `npm start`; image 546 MB builds locally; the container starts as `node` and stops with a clear message when a setting is missing)
 - [ ] 11. `scripts/deploy.ps1`; vault pause/resume scripts; Hosting and costs row
 
 ## Phase C: owner setup
