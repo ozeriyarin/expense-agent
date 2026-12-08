@@ -1,4 +1,4 @@
-// Usage (API keys from the env file; no private data is read):
+// Usage (API keys from the env file; spend goes to call_log so the monthly cap counts it):
 //   npm run eval:chat                                       estimate only, no model call
 //   npm run eval:chat -- run --max-usd <usd> [--repeat N] [--down anthropic] [--tag <name>]
 // Writes evals/results/<tag>.md and .json; exit 0 all passed, 2 some flaky, 1 any failed.
@@ -7,6 +7,8 @@ import { cachedBlock } from "../categorize/prompt.js";
 import { CHAT_SYSTEM, GUARD_SYSTEM } from "../chat/prompt.js";
 import { createCore, LADDERS, type CallLogEntry, type Provider, type ProviderName } from "../core/index.js";
 import { costOf } from "../core/pricing.js";
+import { openDb } from "../db/client.js";
+import { callLogger } from "../db/spend.js";
 import { CHAT_CASES, EVAL_TAXONOMY } from "../eval/chat-cases.js";
 import { exitCodeOf, formatFlowReport, runFlowEval } from "../eval/chat-run.js";
 import { approxTokens } from "../eval/run.js";
@@ -48,7 +50,8 @@ if (Object.keys(providers).length === 0) {
 }
 const calls: CallLogEntry[] = [];
 // The production ladders and budget hooks; the cap here is this run's own, not the bot's monthly one.
-const core = createCore({ providers, budget: { softUsd: maxUsd * 0.8, hardUsd: maxUsd }, log: (e) => { calls.push(e); } });
+const record = callLogger(await openDb());
+const core = createCore({ providers, budget: { softUsd: maxUsd * 0.8, hardUsd: maxUsd }, log: async (e) => { calls.push(e); await record(e); } });
 const report = await runFlowEval(core, calls, CHAT_CASES, { repeat, tag, down });
 mkdirSync("evals/results", { recursive: true });
 writeFileSync(`evals/results/${tag}.json`, `${JSON.stringify(report, null, 2)}\n`, "utf8");

@@ -68,7 +68,8 @@ export interface CaseSummary { id: string; category: Category; passes: number; r
 
 export interface FlowReport {
   tag: string;
-  date: string;
+  /** The eval's fixed today, not the run date. */
+  today: string;
   down: string | null;
   repeat: number;
   cases: CaseSummary[];
@@ -104,7 +105,7 @@ export async function runFlowEval(core: Core, calls: CallLogEntry[], cases: read
   const models: Record<string, number> = {};
   for (const e of calls) models[e.model] = (models[e.model] ?? 0) + 1;
   return {
-    tag: opts.tag, date: CHAT_TODAY, down: opts.down, repeat: opts.repeat, cases: summaries, byCategory,
+    tag: opts.tag, today: CHAT_TODAY, down: opts.down, repeat: opts.repeat, cases: summaries, byCategory,
     p50Ms: pct(runs.map((r) => r.ms), 0.5), p95Ms: pct(runs.map((r) => r.ms), 0.95),
     costUsd: calls.reduce((s, e) => s + e.costUsd, 0), models,
   };
