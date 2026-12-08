@@ -480,3 +480,24 @@ describe("past months from the workbook", () => {
     expect(tg.sent[0]!.text).toContain("לא מצאתי שורות מסווגות");
   });
 });
+
+describe("budget in the chat", () => {
+  const FOOD = "סופר, מזון ופארם";
+  const oct = sheetTotals({ L33: { label: "קניות בסופר" }, N33: { value: 432.15 } })!;
+
+  it("\"תקציב\" answers from code with no model call", async () => {
+    const { brain, tg, say } = await setup({}, [], new Map([["2026-10", oct]]));
+    await say("תקציב");
+    expect(brain.calls).toEqual([]);
+    expect(tg.sent[0]!.text).toMatch(/^תקציב · אוקטובר 2026/);
+  });
+
+  it("a budget message is read once by the model and saved only after ✓", async () => {
+    const { brain, tg, say, tap } = await setup({ "תקציב סופר 3000": { intent: "budget_set", category: FOOD, amount: 3000 } });
+    await say("תקציב סופר 3000");
+    expect(brain.calls.filter((c) => c === "chat")).toHaveLength(1);
+    expect(tg.sent[0]!.buttons?.[0]?.map((b) => b.data)).toEqual(["T:ok", "T:ed", "T:x"]);
+    await tap("T:ok");
+    expect(tg.edits.at(-1)!.text).toMatch(/^נשמר ✓ תקציב סופר, מזון ופארם: 3,000 ₪/);
+  });
+});

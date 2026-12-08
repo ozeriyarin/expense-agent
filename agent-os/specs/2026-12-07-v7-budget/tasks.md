@@ -7,7 +7,7 @@ item (owner 2026-12-08).
 - [x] 1. `budgets` table, `setBudget`, `budgetsFor` (test: a change in month M leaves earlier months unchanged) (built 2026-12-08, 4 tests, 263 total; real check with task 8)
 - [x] 2. Comparisons: vs budget, vs last closed month, vs 3-month average (test: every number equals the synthetic book's totals) (built 2026-12-08: `src/insights/compare.ts`, expenses vs budget, savings vs target, income lines, top 3 moves; 6 tests, 269 total; real check with task 8)
 - [x] 3. Hebrew templates: full report, one line, summary after ✓ (tests on fixed inputs) (2026-12-08: `src/insights/text.ts`, savings worded as a target, income as a trend; 5 tests, 274 total)
-- [ ] 4. "תקציב" matched in code; intents `budget_set` / `budget_query`; pending `budget` with ✓ / ✏️ (test: saved only after ✓; the fake model records no call for "תקציב")
+- [x] 4. "תקציב" matched in code; intents `budget_set` / `budget_query`; pending `budget` with ✓ / ✏️ (test: saved only after ✓; the fake model records no call for "תקציב") (2026-12-08: `src/chat/budget-menu.ts`, the draft lives in `chat_state` like the rules menu instead of a pending kind, taps `T:`; "תקציב <month>" also in code; 7 tests, 281 total; chat eval not run)
 - [ ] 5. Starting budgets proposed from the 3-month average; ✓ all, ✏️ one, ✗ cancel
 - [ ] 6. Budget line under a closed-month spending answer
 - [ ] 7. Summary after ✓ on a month, once per month (test: a second approval sends nothing)

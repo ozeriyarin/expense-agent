@@ -10,6 +10,7 @@ import { answerSlot } from "../month/slots.js";
 import { addRule } from "../db/rules.js";
 import { saveExtraLabel } from "../db/extra-labels.js";
 import { rulesMenu } from "./rules-menu.js";
+import { budgetCommand, budgetMenu } from "./budget-menu.js";
 import { labelRows, STALE_LABEL } from "./menus.js";
 import { monthName, previousMonth, saveUpload } from "../month/reminder.js";
 import type { Store } from "../store/index.js";
@@ -61,6 +62,7 @@ export const HELP = [
   "• \"מה המאזן שלנו?\" (הכנסות פחות חסכונות והוצאות, כמו בגיליון), \"כמה הכנסנו בנובמבר?\", \"כמה חסכנו השנה?\"",
   "• \"שאלות\" כדי לראות את השאלות הפתוחות שלי",
   "• \"חוקים\" לרשימת החוקים (או \"חוקים זארה\" לחיפוש), ❌ מכבה חוק; \"חוק חדש\" כדי להוסיף",
+  "• \"תקציב\" להשוואה של החודש שנסגר (או \"תקציב אוקטובר\"); \"תקציב סופר 3000\" או \"יעד חיסכון 2000\" כדי לקבוע",
 ].join("\n");
 
 const money = (n: number) => `${n.toLocaleString("he-IL", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₪`;
@@ -74,6 +76,7 @@ export function israelToday(now = new Date()): string {
 export function createChat(deps: ChatDeps) {
   const log = deps.log ?? (() => {});
   const rules = rulesMenu(deps);
+  const budget = budgetMenu({ ...deps, log });
 
   const rowText = (r: ChatRow) =>
     `${r.description} ${money(r.amount)}${r.direction === "in" ? " (הכנסה)" : ""} → ${r.category} / ${r.subcategory}, ${r.date}`;
@@ -291,11 +294,15 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     if (text === "חוק חדש" || text === "/newrule") { await rules.askPattern(chatId); return; }
     const rulesCmd = /^(?:חוקים|\/rules)(?:\s+(.+))?$/.exec(text);
     if (rulesCmd) { await rules.list(chatId, (rulesCmd[1] ?? "").trim()); return; }
+    const budgetMonth = budgetCommand(text, deps.today());
+    if (budgetMonth !== undefined) { await budget.report(chatId, budgetMonth); return; }
     const blocked = rulesGuard(text);
     if (blocked) { log("chat.rules_guard", { reason: blocked }); await deps.tg.sendMessage(chatId, "אני לא יכול לקבל את ההודעה הזאת (אל תשלחו מספרי כרטיס או חשבון)."); return; }
 
     // After "חוק חדש", the next text is the merchant name: no model call.
     if (await rules.onText(chatId, text)) return;
+    // After ✏️ on a budget, a bare number is the new amount: no model call.
+    if (await budget.onText(chatId, text)) return;
 
     // After ➕ שורה חדשה on a question, the next text is the new label's name: no model call.
     const newLabel = await getState<{ questionId: number; category: string }>(deps.db, chatId, "await_label", AWAIT_AMOUNT_MINUTES);
@@ -368,6 +375,8 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     else if (intent.intent === "fix") await onFix(chatId, user, intent, recent, text);
     else if (intent.intent === "correction") await onCorrection(chatId, user, intent);
     else if (["spending_query", "income_query", "balance_query", "savings_query"].includes(intent.intent)) await onQuery(chatId, intent);
+    else if (intent.intent === "budget_set") await budget.askSet(chatId, intent);
+    else if (intent.intent === "budget_query") await budget.report(chatId, intent.from && ISO.test(intent.from) ? intent.from.slice(0, 7) : null);
     else await deps.tg.sendMessage(chatId, HELP);
     log("chat.replied", { intent: intent.intent, replyMs: Date.now() - replyStarted, totalMs: Date.now() - started });
   }
@@ -386,6 +395,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
 
   async function onTap(user: string, chatId: number, msgId: number, op?: string, a?: string, b?: string, c?: string): Promise<void> {
     if (op === "R") { await rules.onTap(user, chatId, msgId, a, b, c); return; }
+    if (op === "T") { await budget.onTap(user, chatId, msgId, a); return; }
     if (op === "A" || op === "D") {
       const row = await chatRowById(deps.db, Number(a));
       if (!row) { await deps.tg.editMessage(chatId, msgId, "השורה הזאת כבר הוסרה."); return; }
