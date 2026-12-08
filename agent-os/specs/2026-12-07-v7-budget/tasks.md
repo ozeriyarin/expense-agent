@@ -4,7 +4,7 @@ Numbers follow `plan.md`. A task is done when its tests pass, typecheck is clean
 done only after the owner's phone check.
 
 - [ ] 1. `budgets` table, `setBudget`, `budgetsFor` (test: a change in month M leaves earlier months unchanged) (built 2026-12-08, 4 tests, 263 total; real check with task 8)
-- [ ] 2. Comparisons: vs budget, vs last closed month, vs 3-month average (test: every number equals the synthetic book's totals)
+- [ ] 2. Comparisons: vs budget, vs last closed month, vs 3-month average (test: every number equals the synthetic book's totals) (built 2026-12-08: `src/insights/compare.ts`, expenses vs budget, savings vs target, income lines, top 3 moves; 6 tests, 269 total; real check with task 8)
 - [ ] 3. Hebrew templates: full report, one line, summary after ✓ (tests on fixed inputs)
 - [ ] 4. "תקציב" matched in code; intents `budget_set` / `budget_query`; pending `budget` with ✓ / ✏️ (test: saved only after ✓; the fake model records no call for "תקציב")
 - [ ] 5. Starting budgets proposed from the 3-month average; ✓ all, ✏️ one, ✗ cancel
