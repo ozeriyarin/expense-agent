@@ -38,6 +38,7 @@ Read it first in every session, update Status / Next / Decisions as they change,
   design), `plan.md`, `tasks.md`. Build order and decisions come from the project note; do not re-decide them.
 - Order: spec -> code + tests -> `npm run typecheck` -> `npm test` -> eval report if prompts/models changed -> notes -> commit -> `/code-review` on the diff before push (solo repo, no reviewer agent).
 - Two evals, rules in `agent-os/standards/evals.md`: `npm run eval` (categorize) and `npm run eval:chat` (the whole chat flow, five categories, `--repeat`, `--down anthropic`, reports in `evals/results/`). A new or changed chat intent, chat/guard prompt or ladder adds invented cases to `src/eval/chat-cases.ts` and runs `eval:chat -- run --repeat 3` before the push (lesson 2026-12-08).
+- A phone check whose step writes data (a ✓ save, an approve) is confirmed by reading the write back (Turso row count or the log event) before its task is ticked, and a claim about real data is checked before it is said (lesson 2026-12-08).
 
 ## Commands
 
