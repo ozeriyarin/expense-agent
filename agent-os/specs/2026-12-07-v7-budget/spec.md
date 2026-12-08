@@ -1,6 +1,6 @@
 # Spec: budget + insights (roadmap item 3)
 
-Status: DRAFT 2026-12-07, waiting for the owner's decisions on B1-B6. No real values in this file.
+Status: APPROVED 2026-12-08, B1-B6 all as recommended (owner's answers in chat). No real values in this file.
 
 ## Goal
 The owner sets a monthly budget per block from Telegram and gets short, exact comparisons: against the budget, against
@@ -13,7 +13,7 @@ last month, against the usual month. Replaces the old build step 6 (weekly/month
 - Therefore comparisons are made on closed months; the current month is shown only as "so far in chat", never against
   the budget, unless B5 says otherwise.
 
-## Items (each needs the owner's yes)
+## Items (approved 2026-12-08)
 
 **B1. Budget level.** A budget per block (the 9 sheet blocks), optionally per label inside a block. Stored in a new DB
 table `budgets (category, subcategory NULL, amount, from_month)`; a change applies from a month on, so old months keep

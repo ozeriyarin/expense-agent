@@ -1,0 +1,13 @@
+# Tasks: budget + insights (roadmap item 3)
+
+Numbers follow `plan.md`. A task is done when its tests pass, typecheck is clean and the guard is green; task 8 is
+done only after the owner's phone check.
+
+- [ ] 1. `budgets` table, `setBudget`, `budgetsFor` (test: a change in month M leaves earlier months unchanged)
+- [ ] 2. Comparisons: vs budget, vs last closed month, vs 3-month average (test: every number equals the synthetic book's totals)
+- [ ] 3. Hebrew templates: full report, one line, summary after ✓ (tests on fixed inputs)
+- [ ] 4. "תקציב" matched in code; intents `budget_set` / `budget_query`; pending `budget` with ✓ / ✏️ (test: saved only after ✓; the fake model records no call for "תקציב")
+- [ ] 5. Starting budgets proposed from the 3-month average; ✓ all, ✏️ one, ✗ cancel
+- [ ] 6. Budget line under a closed-month spending answer
+- [ ] 7. Summary after ✓ on a month, once per month (test: a second approval sends nothing)
+- [ ] 8. Notes, service redeploy, owner's phone check

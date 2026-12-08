@@ -1,0 +1,37 @@
+# Plan: budget + insights (roadmap item 3)
+
+Spec: `spec.md` in this folder, approved 2026-12-08 (B1-B6 as recommended). Everything is offline code with fakes
+(0 USD); the only model call stays the existing one-per-message intent read. Each step ends green: typecheck + tests +
+guard. Then a service redeploy and the owner's phone check.
+
+## Where the numbers come from
+- Spent per block and label for a closed month: the workbook ledger (`src/chat/ledger.ts`, `Ledger = Map<month, Totals>`),
+  the same source the spending answers use. A month is closed when it is before the current month and the ledger has
+  it. Nothing is computed from the DB's single rows.
+- Budgets: a new DB table. The insight code is pure functions over (ledger, budgets, month).
+
+## Steps
+1. **Budgets table (B1).** `budgets (id, category, subcategory NULL, amount, from_month, created_by, created_at)` in
+   `src/db/schema.ts`; `src/db/budgets.ts` with `setBudget` (inserts a row; a change is a new row from a month on) and
+   `budgetsFor(month)` (per category/label, the row with the latest `from_month <= month`). Amount 0 means "no budget".
+2. **Comparisons (B3).** `src/insights/compare.ts`, pure: per expense block for a month: spent, budget, difference,
+   percent; vs last closed month; vs the average of the last 3 closed months (fewer when fewer exist, said in the text).
+   Income and savings blocks are left out. A label budget compares that label only.
+3. **Templates (B4).** `src/insights/text.ts`, fixed Hebrew: the full report, the one line under a spending answer,
+   the summary after ✓. No model, numbers formatted by the existing `money()`.
+4. **Chat: "תקציב" and setting a budget (B2, B5a).** The exact word "תקציב" (and "תקציב <month>") is matched in code,
+   no model call: it shows the full report for the last closed month, with the budgets in force. New intents
+   `budget_set` (category, subcategory optional, amount) and `budget_query` (month) in `src/chat/prompt.ts`; a new
+   pending kind `budget` with ✓ / ✏️ like chat rows; nothing is saved without ✓. A budget set now applies from the
+   current month.
+5. **Starting budgets (B6).** When no budget exists yet, "תקציב" proposes each expense block's 3-month average,
+   rounded to tens, as one list: ✓ saves all, ✏️ per block asks for an amount, ✗ cancels.
+6. **Line under spending answers (B5b).** A spending answer for one closed month and one block (or a label with its own
+   budget) gets one line: "תקציב X · נשאר Y" or "חריגה של Y".
+7. **Summary after ✓ (B5c).** After a month is approved, one message: blocks over budget and the 3 biggest moves vs
+   last month. Sent once per month (a `chat_state` key per month), after the workbook reload so the new month counts.
+8. **Notes and deploy.** README/CLAUDE.md lines for the new commands, project note, service redeploy, phone check:
+   "תקציב", accept the proposal, set one budget, a spending question with the line.
+
+## Not in this plan
+Mid-month alerts (B5d, declined), card-data projections (roadmap item 5), the dashboard (item 4).
