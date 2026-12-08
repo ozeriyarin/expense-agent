@@ -52,6 +52,18 @@ describe("budget menu", () => {
     expect(tg.sent[1]!.text).toMatch(/^📋 אוקטובר 2026 · לפי בלוקים\n• סופר, מזון ופארם 1,250 ₪ · תקציב 1,000 ₪ 🔴 חריגה 250 ₪/);
   });
 
+  it("📋 under the yearly comparison sends every block (spec v7c R6)", async () => {
+    const db = await openDb(":memory:");
+    const tg = new FakeTelegram();
+    const twoYears: Ledger = new Map([...ledger, ["2025-09", { [FOOD]: { "קניות בסופר": 1000 } }], ["2025-10", { [FOOD]: { "קניות בסופר": 1000 } }]]);
+    const menu = budgetMenu({ db, tg, taxonomy, today: () => "2026-11-20", ledger: twoYears, log: () => {} });
+    await menu.yearCompare(5, null);
+    expect(tg.sent[0]!.text).toMatch(/^📊 השוואה שנתית · 2026 מול 2025\n\(ספטמבר–אוקטובר בשתי השנים\)/);
+    expect(tg.sent[0]!.buttons).toEqual([[{ text: "📋 פירוט לפי בלוקים", data: "T:y:2026" }]]);
+    await menu.onTap("owner", 5, 1, "y", "2026");
+    expect(tg.sent[1]!.text).toContain(`• ${FOOD} 2,750 ₪ מול 2,000 ₪ · 🔴 +38% (🔺 750 ₪)`);
+  });
+
   it("before any budget, \"תקציב\" proposes the average of the closed months; ✏️ one, then ✓ saves all", async () => {
     const { db, tg, menu } = await setup();
     await menu.report(5, null);

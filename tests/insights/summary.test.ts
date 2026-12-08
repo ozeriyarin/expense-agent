@@ -22,8 +22,9 @@ describe("summary after ✓", () => {
     expect(await summaryOnce(db, ledger, "2026-10")).toBeNull();
     await db.execute("UPDATE month_runs SET stage = 'done' WHERE month = '2026-10'");
     const first = await summaryOnce(db, ledger, "2026-10");
-    expect(first).toMatch(/^סיכום · אוקטובר 2026/);
-    expect(first).toContain(`חריגות: ${FOOD} +250 ₪ (125%)`);
+    expect(first).toMatch(/^📊 סיכום · אוקטובר 2026/);
+    expect(first).toContain(`• ${FOOD} 1,250 ₪ / 1,000 ₪ 🔴 חריגה 250 ₪`);
+    expect(first).toMatch(/לפירוט לפי בלוקים: "תקציב אוקטובר"$/);
     expect(await summaryOnce(db, ledger, "2026-10")).toBeNull(); // a second approval sends nothing
   });
 

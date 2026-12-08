@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { yearCommand } from "../../src/chat/budget-menu.js";
 import { INCOME, SAVINGS, sum, type Ledger } from "../../src/chat/ledger.js";
 import { compareMonth, compareYears, samePeriodLastYear } from "../../src/insights/compare.js";
-import { answerLine, detailsReport, periodLine, yearReport } from "../../src/insights/text.js";
+import { answerLine, detailsReport, periodLine, yearDetails, yearReport } from "../../src/insights/text.js";
 
 // Synthetic two-year book: invented amounts only.
 const FOOD = "סופר, מזון ופארם";
@@ -48,16 +48,27 @@ describe("C: year vs year", () => {
   it("per block, totals, balance and moves over the same closed months", () => {
     const y = compareYears(ledger, 2026, today)!;
     expect(y.months).toEqual(["2026-01", "2026-02"]);
+    // Spec v7c R6: the headline style; blocks one per line behind 📋.
     expect(yearReport(y)).toBe([
-      "השוואה שנתית · 2026 מול 2025 (ינואר עד פברואר)",
-      "הוצאות:",
-      `• ${FOOD}: 2,300 ₪ מול 2,100 ₪ · +200 ₪ (+10%)`,
-      `• ${FUN}: 550 ₪ מול 500 ₪ · +50 ₪ (+10%)`,
-      "סה\"כ הוצאות: 2,850 ₪ מול 2,600 ₪ · +250 ₪ (+10%)",
-      "הכנסות: 19,000 ₪ מול 18,000 ₪ · +1,000 ₪ (+6%)",
-      "חסכונות: 1,200 ₪ מול 1,000 ₪ · +200 ₪ (+20%)",
-      "מאזן: 14,950 ₪ מול 14,400 ₪ · +550 ₪ (+4%)",
-      "השינויים הגדולים: קניות בסופר +200 ₪, מסעדות +50 ₪",
+      "📊 השוואה שנתית · 2026 מול 2025",
+      "(ינואר–פברואר בשתי השנים)",
+      "הוצאות: 2,850 ₪ 🔴 +10% (🔺 250 ₪)",
+      "הכנסות: 19,000 ₪ 🟢 +6% (🔺 1,000 ₪)",
+      "חסכונות: 1,200 ₪ 🟠 +20% (🔺 200 ₪)",
+      "מאזן: +14,950 ₪ 🟢 (ב-2025: +14,400 ₪)",
+      "",
+      "🔺 עלו הכי הרבה:",
+      `• ${FOOD} 2,300 ₪ (🔺 200 ₪)`,
+      `• ${FUN} 550 ₪ (🔺 50 ₪)`,
+    ].join("\n"));
+    expect(yearDetails(y)).toBe([
+      "📋 2026 מול 2025 · לפי בלוקים (ינואר–פברואר)",
+      `• ${FOOD} 2,300 ₪ מול 2,100 ₪ · 🔴 +10% (🔺 200 ₪)`,
+      `• ${FUN} 550 ₪ מול 500 ₪ · 🔴 +10% (🔺 50 ₪)`,
+      `💰 ${INCOME} 19,000 ₪ מול 18,000 ₪ · 🟢 +6% (🔺 1,000 ₪)`,
+      `🟠 ${SAVINGS} 1,200 ₪ מול 1,000 ₪ · +20% (🔺 200 ₪)`,
+      "",
+      "השורות שזזו הכי הרבה: קניות בסופר 🔺 200 ₪, מסעדות 🔺 50 ₪",
     ].join("\n"));
     expect(compareYears(ledger, 2025, today)).toBeNull();
   });

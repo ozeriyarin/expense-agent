@@ -1,35 +1,12 @@
 import { monthName } from "../month/reminder.js";
 import { INCOME, SAVINGS } from "../chat/ledger.js";
-import type { Kind, Line, MonthInsights, Move, YearInsights, YearLine } from "./compare.js";
+import type { Kind, Line, MonthInsights, YearInsights, YearLine } from "./compare.js";
 import { arrow, mark, monthRange, percentChange, shekels, signedPercent, signedShekels } from "./style.js";
 
 /** Fixed Hebrew wording for budget insights (spec v7 B4): every number comes from compare.ts, no model call. */
 
+/** Budget drafts and proposals keep the amount as typed. */
 export const money = (n: number) => `${n.toLocaleString("he-IL", { maximumFractionDigits: 2 })} ₪`;
-const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${money(Math.abs(n))}`;
-
-/** "נשאר 420 ₪" / "חריגה של 250 ₪"; for savings "חסר 300 ₪ ליעד" / "מעל היעד ב-100 ₪". */
-export function budgetStatus(l: Line): string | null {
-  if (l.budget === null || l.diff === null) return null;
-  if (l.kind === "savings") return l.diff < 0 ? `חסר ${money(-l.diff)} ליעד` : l.diff > 0 ? `מעל היעד ב-${money(l.diff)}` : "בדיוק ביעד";
-  return l.diff > 0 ? `חריגה של ${money(l.diff)}` : `נשאר ${money(-l.diff)}`;
-}
-
-const yearPart = (l: Line) => (l.vsLastYear !== null ? `לעומת אותו חודש אשתקד ${signed(l.vsLastYear)}` : "");
-
-function trend(l: Line): string {
-  return [l.vsLast !== null && `לעומת חודש קודם ${signed(l.vsLast)}`, l.vsAverage !== null && `לעומת הממוצע ${signed(l.vsAverage)}`, yearPart(l)]
-    .filter(Boolean).join(" · ");
-}
-
-
-const moveText = (m: Move) => `${m.subcategory} ${signed(m.change)}`;
-
-function header(i: MonthInsights, title: string): string {
-  if (!i.lastMonth) return `${title} · ${monthName(i.month)} (אין חודש קודם להשוואה)`;
-  const avg = i.averageOver.length === 3 ? "ממוצע 3 חודשים" : `ממוצע של ${i.averageOver.length === 1 ? "חודש אחד" : `${i.averageOver.length} חודשים`}`;
-  return `${title} · ${monthName(i.month)} (לעומת ${monthName(i.lastMonth)} ו${avg})`;
-}
 
 /** Budget or target status in the v7c style: "🔴 חריגה 900 ₪", "🟢 נשאר 200 ₪", "🟠 חסר 300 ₪ ליעד". */
 export function budgetBadge(l: Line): string | null {
@@ -54,12 +31,12 @@ const averageName = (i: MonthInsights) =>
     : `השוואה לממוצע ${monthRange(i.averageOver[0]!, i.averageOver.at(-1)!)}`;
 
 /** The headline for "תקציב" (spec v7c R1, R3): totals, what rose and fell most vs the average, budget status. */
-export function headlineReport(i: MonthInsights): string {
+export function headlineReport(i: MonthInsights, title = "תקציב"): string {
   const expenses = i.blocks.filter((b) => b.kind === "expense");
   const income = i.blocks.find((b) => b.kind === "income");
   const savings = i.blocks.find((b) => b.kind === "savings");
   const spent = totalOf(expenses), inc = income?.actual ?? 0, saved = savings?.actual ?? 0;
-  const out = [`📊 תקציב · ${monthName(i.month)}`, `(${averageName(i)})`];
+  const out = [`📊 ${title} · ${monthName(i.month)}`, `(${averageName(i)})`];
   out.push(`הוצאות: ${shekels(spent)}${vsAverageBadge("expense", spent, averageOf(expenses))}`);
   if (income && inc !== 0) out.push(`הכנסות: ${shekels(inc)}${vsAverageBadge("income", inc, income.average)}`);
   if (savings && (saved !== 0 || savings.budget !== null)) {
@@ -128,40 +105,48 @@ export function answerLine(l: Line): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
-const range = (months: string[]) => (months.length === 1 ? monthName(months[0]!) : `${monthName(months[0]!)} עד ${monthName(months.at(-1)!)}`);
-const pctText = (pct: number | null) => (pct === null ? "" : ` (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct)}%)`);
-
 /** Under an answer for a longer period: vs the same months a year earlier, naming the months compared. */
 export function periodLine(r: { months: string[]; change: number; pct: number | null }): string {
   const year = Number(r.months[0]!.slice(0, 4)) - 1;
   return `מול אותה תקופה ב-${year}: ${arrow(r.change)}${r.pct === null ? "" : ` (${signedPercent(r.pct)})`} · ${monthRange(r.months[0]!, r.months.at(-1)!)}`;
 }
 
-/** "השוואה שנתית": every block this year vs last year over the same closed months. */
+const kindOfYear = (category: string): Kind => (category === INCOME ? "income" : category === SAVINGS ? "savings" : "expense");
+/** "🔴 +6% (🔺 21,000 ₪)" for a year line; savings always 🟠. */
+const yearChange = (l: YearLine) => {
+  const m = mark(kindOfYear(l.category), l.change);
+  return `${m ? `${m} ` : ""}${l.pct === null ? arrow(l.change) : `${signedPercent(l.pct)} (${arrow(l.change)})`}`;
+};
+const yearMonths = (y: YearInsights) => monthRange(y.months[0]!, y.months.at(-1)!).replace(/ \d{4}/g, "");
+
+/** "השוואה שנתית" headline (spec v7c R6): totals vs last year over the same months, what rose and fell most. */
 export function yearReport(y: YearInsights): string {
-  const row = (l: YearLine) => `${money(l.now)} מול ${money(l.before)} · ${signed(l.change)}${pctText(l.pct)}`;
-  const out = [`השוואה שנתית · ${y.year} מול ${y.year - 1} (${range(y.months).replace(/ \d{4}/g, "")})`, "הוצאות:"];
-  for (const b of y.blocks.filter((x) => x.category !== INCOME && x.category !== SAVINGS)) out.push(`• ${b.category}: ${row(b)}`);
-  out.push(`סה"כ הוצאות: ${row(y.expenses)}`);
   const inc = y.blocks.find((x) => x.category === INCOME);
   const sav = y.blocks.find((x) => x.category === SAVINGS);
-  if (inc) out.push(`הכנסות: ${row(inc)}`);
-  if (sav) out.push(`חסכונות: ${row(sav)}`);
-  out.push(`מאזן: ${row(y.balance)}`);
-  if (y.moves.length) out.push(`השינויים הגדולים: ${y.moves.map(moveText).join(", ")}`);
+  const out = [`📊 השוואה שנתית · ${y.year} מול ${y.year - 1}`, `(${yearMonths(y)} בשתי השנים)`];
+  out.push(`הוצאות: ${shekels(y.expenses.now)} ${yearChange(y.expenses)}`);
+  if (inc) out.push(`הכנסות: ${shekels(inc.now)} ${yearChange(inc)}`);
+  if (sav) out.push(`חסכונות: ${shekels(sav.now)} ${yearChange(sav)}`);
+  out.push(`מאזן: ${signedShekels(y.balance.now)} ${y.balance.now < 0 ? "🔴" : "🟢"} (ב-${y.year - 1}: ${signedShekels(y.balance.before)})`);
+  const expenses = y.blocks.filter((x) => kindOfYear(x.category) === "expense" && Math.round(x.change) !== 0);
+  const up = expenses.filter((x) => x.change > 0).sort((a, b) => b.change - a.change).slice(0, 3);
+  const down = expenses.filter((x) => x.change < 0).sort((a, b) => a.change - b.change).slice(0, 2);
+  const row = (x: YearLine) => `• ${x.category} ${shekels(x.now)} (${arrow(x.change)})`;
+  if (up.length) out.push("", "🔺 עלו הכי הרבה:", ...up.map(row));
+  if (down.length) out.push(...(up.length ? [] : [""]), "🔻 ירדו:", ...down.map(row));
   return out.join("\n");
 }
 
-/** Sent once after ✓ on a month: blocks over budget, savings under target, income trend and the biggest moves. */
-export function approvalSummary(i: MonthInsights): string {
-  const out = [header(i, "סיכום")];
-  const budgeted = [...i.blocks, ...i.labels].filter((b) => b.kind === "expense" && b.budget !== null);
-  const over = budgeted.filter((b) => (b.diff ?? 0) > 0);
-  if (budgeted.length) out.push(over.length ? `חריגות: ${over.map((b) => `${b.subcategory ?? b.category} ${signed(b.diff!)} (${b.pct}%)`).join(", ")}` : "אין חריגות מהתקציב ✓");
-  const short = [...i.blocks, ...i.labels].filter((b) => b.kind === "savings" && b.diff !== null && b.diff < 0);
-  if (short.length) out.push(`חסכונות: ${short.map((b) => `${b.subcategory ? `${b.subcategory}: ` : ""}${budgetStatus(b)}`).join(", ")}`);
-  const income = i.blocks.find((x) => x.kind === "income");
-  if (income && income.actual !== 0) out.push(`הכנסות: ${money(income.actual)}${trend(income) ? ` · ${trend(income)}` : ""}`);
-  if (i.moves.length) out.push(`השינויים הגדולים: ${i.moves.map(moveText).join(", ")}`);
+/** 📋 under the yearly headline: every block this year and last year, then the labels that moved most. */
+export function yearDetails(y: YearInsights): string {
+  const out = [`📋 ${y.year} מול ${y.year - 1} · לפי בלוקים (${yearMonths(y)})`];
+  const icon = (c: string) => (c === INCOME ? "💰" : c === SAVINGS ? "🟠" : "•");
+  for (const b of y.blocks) out.push(`${icon(b.category)} ${b.category} ${shekels(b.now)} מול ${shekels(b.before)} · ${yearChange(b).replace(/^🟠 /, "")}`);
+  if (y.moves.length) out.push("", `השורות שזזו הכי הרבה: ${y.moves.map((m) => `${m.subcategory} ${arrow(m.change)}`).join(", ")}`);
   return out.join("\n");
+}
+
+/** Sent once after ✓ on a month (spec v7c R6): the same headline as "תקציב", titled as the month's summary. */
+export function approvalSummary(i: MonthInsights): string {
+  return `${headlineReport(i, "סיכום")}\n\nלפירוט לפי בלוקים: "תקציב ${monthName(i.month).split(" ")[0]}"`;
 }

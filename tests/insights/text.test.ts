@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { INCOME, SAVINGS, type Ledger } from "../../src/chat/ledger.js";
 import { compareMonth } from "../../src/insights/compare.js";
-import { answerLine, approvalSummary, budgetStatus, detailsReport, headlineReport } from "../../src/insights/text.js";
+import { answerLine, approvalSummary, budgetBadge, detailsReport, headlineReport } from "../../src/insights/text.js";
 
 // Synthetic book: invented amounts only.
 const FOOD = "סופר, מזון ופארם";
@@ -70,10 +70,10 @@ describe("budget texts", () => {
   });
 
   it("savings read as a target, expenses as a limit", () => {
-    expect(budgetStatus(block(SAVINGS))).toBe("חסר 300 ₪ ליעד");
-    expect(budgetStatus({ ...block(SAVINGS), diff: 100 })).toBe("מעל היעד ב-100 ₪");
-    expect(budgetStatus(block(FUN))).toBe("נשאר 50 ₪");
-    expect(budgetStatus(block(INCOME))).toBeNull();
+    expect(budgetBadge(block(SAVINGS))).toBe("🟠 חסר 300 ₪ ליעד");
+    expect(budgetBadge({ ...block(SAVINGS), diff: 100 })).toBe("🟠 מעל היעד ב-100 ₪");
+    expect(budgetBadge(block(FUN))).toBe("🟢 נשאר 50 ₪");
+    expect(budgetBadge(block(INCOME))).toBeNull();
   });
 
   it("one line under an answer (spec v7c R5): the average first, then the budget", () => {
@@ -84,21 +84,15 @@ describe("budget texts", () => {
     expect(answerLine(compareMonth(ledger, [], "2026-08").blocks.find((b) => b.category === FOOD)!)).toBeNull(); // nothing to compare
   });
 
-  it("the summary after ✓", () => {
-    expect(approvalSummary(oct)).toBe([
-      "סיכום · אוקטובר 2026 (לעומת ספטמבר 2026 וממוצע של 2 חודשים)",
-      "חריגות: סופר, מזון ופארם +250 ₪ (125%), ירקן +50 ₪ (125%)",
-      "חסכונות: חסר 300 ₪ ליעד",
-      "הכנסות: 9,300 ₪ · לעומת חודש קודם −300 ₪ · לעומת הממוצע 0 ₪",
-      "השינויים הגדולים: קניות בסופר −500 ₪, ירקן +250 ₪, מסעדות +250 ₪",
-    ].join("\n"));
+  it("the summary after ✓ is the headline, titled as a summary, with the way to the details (spec v7c R6)", () => {
+    expect(approvalSummary(oct)).toBe(`${headlineReport(oct).replace("📊 תקציב", "📊 סיכום")}\n\nלפירוט לפי בלוקים: "תקציב אוקטובר"`);
   });
 
   it("no budgets: no budget lines, and the first month says it has nothing to compare", () => {
     const first = compareMonth(ledger, [], "2026-08");
     expect(headlineReport(first).split("\n").slice(0, 3)).toEqual(["📊 תקציב · אוגוסט 2026", "(אין חודשים קודמים להשוואה)", "הוצאות: 1,500 ₪"]);
     expect(headlineReport(first)).not.toContain("🎯");
-    expect(approvalSummary(first)).not.toContain("חריגות");
+    expect(approvalSummary(first)).not.toContain("🎯");
   });
 });
 
@@ -108,6 +102,6 @@ describe("savings labels (review fix 2026-12-08)", () => {
     const i = compareMonth(ledger, withLabel, "2026-10");
     expect(detailsReport(i)).toContain("↳ חסכון 300 ₪ / 400 ₪ 🟠 חסר 100 ₪ ליעד");
     expect(headlineReport(i)).toContain("• חסכון 300 ₪ / 400 ₪ 🟠 חסר 100 ₪ ליעד");
-    expect(approvalSummary(i)).toMatch(/חסכונות:.*חסכון/);
+    expect(approvalSummary(i)).toContain("• חסכון 300 ₪ / 400 ₪ 🟠 חסר 100 ₪ ליעד");
   });
 });
