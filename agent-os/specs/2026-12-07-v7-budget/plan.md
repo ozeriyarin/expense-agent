@@ -17,8 +17,9 @@ guard. Then a service redeploy and the owner's phone check.
 2. **Comparisons (B3).** `src/insights/compare.ts`, pure: per expense block and the savings block for a month: spent, budget, difference,
    percent; vs last closed month; vs the average of the last 3 closed months (fewer when fewer exist, said in the text).
    The savings block gets a budget too (owner 2026-12-08), read as a target: putting in more than it is good, so its
-   text says "חסר X ליעד" / "מעל היעד ב-X" instead of "נשאר" / "חריגה". Income is left out. A label budget compares
-   that label only.
+   text says "חסר X ליעד" / "מעל היעד ב-X" instead of "נשאר" / "חריגה". Income has no budget but gets
+   the other two comparisons (owner 2026-12-08): total and per income line vs last closed month and vs the 3-month
+   average, with the lines that moved most. A label budget compares that label only.
 3. **Templates (B4).** `src/insights/text.ts`, fixed Hebrew: the full report, the one line under a spending answer,
    the summary after ✓. No model, numbers formatted by the existing `money()`.
 4. **Chat: "תקציב" and setting a budget (B2, B5a).** The exact word "תקציב" (and "תקציב <month>") is matched in code,
@@ -29,9 +30,10 @@ guard. Then a service redeploy and the owner's phone check.
 5. **Starting budgets (B6).** When no budget exists yet, "תקציב" proposes each expense block's and the savings block's 3-month average,
    rounded to tens, as one list: ✓ saves all, ✏️ per block asks for an amount, ✗ cancels.
 6. **Line under spending answers (B5b).** A spending answer for one closed month and one block (or a label with its own
-   budget) gets one line: "תקציב X · נשאר Y" or "חריגה של Y"; a savings answer for one closed month gets the target line.
-7. **Summary after ✓ (B5c).** After a month is approved, one message: blocks over budget, savings under target and the 3 biggest moves vs
-   last month. Sent once per month (a `chat_state` key per month), after the workbook reload so the new month counts.
+   budget) gets one line: "תקציב X · נשאר Y" or "חריגה של Y"; a savings answer for one closed month gets the target line; an income answer for one
+   closed month gets "לעומת חודש קודם +X · לעומת הממוצע −Y".
+7. **Summary after ✓ (B5c).** After a month is approved, one message: blocks over budget, savings under target, income vs last month and the
+   average, and the 3 biggest moves vs last month. The full "תקציב" report has an income section the same way. Sent once per month (a `chat_state` key per month), after the workbook reload so the new month counts.
 8. **Notes and deploy.** README/CLAUDE.md lines for the new commands, project note, service redeploy, phone check:
    "תקציב", accept the proposal, set one budget, a spending question with the line.
 
