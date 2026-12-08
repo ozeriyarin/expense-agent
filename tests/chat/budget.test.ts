@@ -3,7 +3,7 @@ import { budgetCommand, budgetMenu } from "../../src/chat/budget-menu.js";
 import { INCOME, SAVINGS, type Ledger } from "../../src/chat/ledger.js";
 import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
 import { openDb } from "../../src/db/client.js";
-import { budgetsFor } from "../../src/db/budgets.js";
+import { budgetsFor, setBudget } from "../../src/db/budgets.js";
 import { FakeTelegram } from "../../src/telegram/api.js";
 
 // Synthetic labels and amounts only.
@@ -34,12 +34,39 @@ describe("budgetCommand", () => {
 });
 
 describe("budget menu", () => {
-  it("the report is for the last closed month; the current month is refused", async () => {
-    const { tg, menu } = await setup();
+  it("the report is for the last closed month once a budget exists; the current month is refused", async () => {
+    const { db, tg, menu } = await setup();
+    await setBudget(db, { category: FOOD, subcategory: null, amount: 1000, fromMonth: "2026-09", createdBy: "owner" });
     await menu.report(5, null);
     expect(tg.sent[0]!.text).toMatch(/^תקציב · אוקטובר 2026/);
     await menu.report(5, "2026-11");
     expect(tg.sent[1]!.text).toMatch(/רק לחודש שנסגר/);
+  });
+
+  it("before any budget, \"תקציב\" proposes the average of the closed months; ✏️ one, then ✓ saves all", async () => {
+    const { db, tg, menu } = await setup();
+    await menu.report(5, null);
+    expect(tg.sent[0]!.text).toBe([
+      "עוד אין תקציבים. הצעה לפי הממוצע של ספטמבר 2026 עד אוקטובר 2026, מעוגל לעשרות:",
+      `1. ${FOOD}: 1,380 ₪`, // (1500 + 1250) / 2 = 1375, to tens
+      "✓ שומר את כולם מנובמבר 2026 והלאה. ✏️ משנה אחד (0 = בלי תקציב).",
+    ].join("\n"));
+    expect(tg.sent[0]!.buttons!.flat().map((b) => b.data)).toEqual(["T:pe:0", "T:pa", "T:px"]);
+    await menu.onTap("owner", 5, 1, "pe", "0");
+    expect(await menu.onText(5, "1200")).toBe(true);
+    expect(tg.sent.at(-1)!.text).toContain(`1. ${FOOD}: 1,200 ₪`);
+    await menu.onTap("owner", 5, 2, "pa");
+    expect(await budgetsFor(db, "2026-11")).toEqual([{ category: FOOD, subcategory: null, amount: 1200, fromMonth: "2026-11" }]);
+    expect(tg.sent.at(-1)!.text).toMatch(/^תקציב · אוקטובר 2026/); // then the report
+  });
+
+  it("✗ on the proposal saves nothing, and an explicit month skips the proposal", async () => {
+    const { db, tg, menu } = await setup();
+    await menu.report(5, null);
+    await menu.onTap("owner", 5, 1, "px");
+    expect(await budgetsFor(db, "2026-11")).toEqual([]);
+    await menu.report(5, "2026-10");
+    expect(tg.sent.at(-1)!.text).toMatch(/^תקציב · אוקטובר 2026/);
   });
 
   it("a budget is saved only after ✓, from the current month on", async () => {

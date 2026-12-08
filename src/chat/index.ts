@@ -395,7 +395,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
 
   async function onTap(user: string, chatId: number, msgId: number, op?: string, a?: string, b?: string, c?: string): Promise<void> {
     if (op === "R") { await rules.onTap(user, chatId, msgId, a, b, c); return; }
-    if (op === "T") { await budget.onTap(user, chatId, msgId, a); return; }
+    if (op === "T") { await budget.onTap(user, chatId, msgId, a, b); return; }
     if (op === "A" || op === "D") {
       const row = await chatRowById(deps.db, Number(a));
       if (!row) { await deps.tg.editMessage(chatId, msgId, "השורה הזאת כבר הוסרה."); return; }

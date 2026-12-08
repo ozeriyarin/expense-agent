@@ -53,6 +53,15 @@ export function lastClosedMonth(ledger: Ledger, today: string): string | null {
   return closedMonths(ledger, today).at(-1) ?? null;
 }
 
+/** Starting budgets (spec v7 B6): each expense block's and the savings block's average over the last 3 closed months, to tens. */
+export function averageBudgets(ledger: Ledger, today: string): { months: string[]; budgets: Array<{ category: string; amount: number }> } {
+  const months = closedMonths(ledger, today).slice(-3);
+  const budgets = months.length === 0 ? [] : CATEGORIES.filter((c) => kindOf(c) !== "income")
+    .map((category) => ({ category, amount: Math.round(months.reduce((s, m) => s + sum(ledger.get(m)?.[category]), 0) / months.length / 10) * 10 }))
+    .filter((b) => b.amount > 0);
+  return { months, budgets };
+}
+
 function line(category: string, subcategory: string | null, budget: number | null, pick: (t: Totals | undefined) => number,
   month: Totals | undefined, last: Totals | undefined, prior: Array<Totals | undefined>): Line {
   const kind = kindOf(category);

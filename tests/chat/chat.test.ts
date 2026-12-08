@@ -489,7 +489,7 @@ describe("budget in the chat", () => {
     const { brain, tg, say } = await setup({}, [], new Map([["2026-10", oct]]));
     await say("תקציב");
     expect(brain.calls).toEqual([]);
-    expect(tg.sent[0]!.text).toMatch(/^תקציב · אוקטובר 2026/);
+    expect(tg.sent[0]!.text).toMatch(/^עוד אין תקציבים\. הצעה לפי הממוצע של אוקטובר 2026/); // no budget yet: the proposal
   });
 
   it("a budget message is read once by the model and saved only after ✓", async () => {

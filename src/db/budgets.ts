@@ -15,6 +15,12 @@ export async function setBudget(db: Db, b: Budget & { createdBy: string }): Prom
   });
 }
 
+/** True once any budget was ever saved; before that "תקציב" proposes starting budgets. */
+export async function hasBudgets(db: Db): Promise<boolean> {
+  const r = await db.execute("SELECT 1 FROM budgets LIMIT 1");
+  return r.rows.length > 0;
+}
+
 /** The budgets in force in `month`: per block or label, the latest row from that month or before; zero means none. */
 export async function budgetsFor(db: Db, month: string): Promise<Budget[]> {
   const r = await db.execute({
