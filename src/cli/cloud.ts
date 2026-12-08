@@ -61,7 +61,7 @@ const invoker = need("TASKS_INVOKER");
 const queue = cloudTasks({ project, location: need("TASKS_LOCATION"), queue: need("TASKS_QUEUE"), serviceUrl, invoker, auth: google });
 
 const actions = monthActions({
-  db, core, tg, taxonomy, exports, books, workbook, backups: scoped(books, "backups"), today: israelToday, log,
+  db, core, tg, taxonomy, exports, books, workbook, backups: scoped(books, "backups"), today: israelToday, log, ledger,
   afterApprove: () => workbooks.load(),
   beforeRun: () => workbooks.refresh(),
 });

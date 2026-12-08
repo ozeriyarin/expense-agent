@@ -42,7 +42,7 @@ if (await tg.webhookUrl()) {
 }
 const log = (event: string, data: Record<string, unknown>) => console.log(new Date().toISOString(), event, JSON.stringify(data));
 const actions = monthActions({
-  db, core, tg, taxonomy, exports, ...book, backups: new LocalStore(join(dataDir, "backups")), today: israelToday, log,
+  db, core, tg, taxonomy, exports, ...book, backups: new LocalStore(join(dataDir, "backups")), today: israelToday, log, ledger,
   // After ✓, reload the months the bot answers from.
   afterApprove: () => workbooks.load(),
   beforeRun: () => workbooks.refresh(),

@@ -1,5 +1,7 @@
 import type { Taxonomy } from "../categorize/taxonomy.js";
+import type { Ledger } from "../chat/ledger.js";
 import type { Core } from "../core/index.js";
+import { summaryOnce } from "../insights/summary.js";
 import type { Db } from "../db/client.js";
 import { examplesFrom, loadEvalSet } from "../eval/dataset.js";
 import type { Store } from "../store/index.js";
@@ -27,6 +29,8 @@ export interface MonthActionDeps {
   afterApprove?: () => void | Promise<void>;
   /** Before ▶: re-read the workbooks if they changed, so the run sees labels edited in Excel (spec v6 D8). */
   beforeRun?: () => Promise<unknown>;
+  /** The months the bot answers from, reloaded in place by afterApprove; with it, ✓ adds the budget summary. */
+  ledger?: Ledger;
 }
 
 /** Excel on the PC (EBUSY/EPERM) and OneDrive (the Graph store maps 423 Locked to EBUSY) both mean "the file is open". */
@@ -60,7 +64,9 @@ export function monthActions(deps: MonthActionDeps) {
         const reply = await approveMonth(db, month, { books: deps.books, workbook: deps.workbook, backups: deps.backups }, deps.today());
         await deps.afterApprove?.();
         log("month.approved", { month });
-        return reply;
+        // After the reload, so the month just written counts (spec v7 B5c).
+        const summary = deps.ledger ? await summaryOnce(db, deps.ledger, month) : null;
+        return summary ? `${reply}\n\n${summary}` : reply;
       } catch (error) {
         log("month.approve_failed", { month, message: error instanceof Error ? error.message : String(error) });
         return isLocked(error) ? "הגיליון פתוח באקסל. סגור אותו ולחץ ✓ שוב." : "ההחלפה נכשלה, הפרטים בלוג.";
