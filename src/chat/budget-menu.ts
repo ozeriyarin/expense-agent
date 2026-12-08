@@ -3,7 +3,7 @@ import type { Db } from "../db/client.js";
 import { budgetsFor, hasBudgets, setBudget } from "../db/budgets.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
 import { averageBudgets, compareMonth, lastClosedMonth } from "../insights/compare.js";
-import { fullReport, money } from "../insights/text.js";
+import { answerLine, fullReport, money } from "../insights/text.js";
 import { monthName } from "../month/reminder.js";
 import type { Buttons, TelegramApi } from "../telegram/api.js";
 import { INCOME, SAVINGS, type Ledger } from "./ledger.js";
@@ -116,6 +116,19 @@ export function budgetMenu(deps: BudgetMenuDeps) {
 
   return {
     report,
+
+    /** "\n" + one insight line for an answer about exactly one closed month (spec v7 B5b), or "" when there is none. */
+    async lineFor(from: string, to: string, category: string, subcategory: string | null): Promise<string> {
+      const month = from.slice(0, 7);
+      const ledger = deps.ledger ?? new Map();
+      if (to.slice(0, 7) !== month || month >= current() || !ledger.has(month)) return "";
+      const i = compareMonth(ledger, await budgetsFor(db, month), month);
+      const l = subcategory
+        ? i.labels.find((x) => x.category === category && x.subcategory === subcategory)
+        : i.blocks.find((x) => x.category === category);
+      const text = l ? answerLine(l) : null;
+      return text ? `\n${text}` : "";
+    },
 
     /** A budget from a message ("תקציב סופר 3000"): checked, then shown with ✓ / ✏️ / ✗. */
     async askSet(chatId: number, it: { category: string | null; subcategory: string | null; amount: number | null }): Promise<void> {

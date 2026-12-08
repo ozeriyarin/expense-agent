@@ -6,6 +6,7 @@ import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
 import { createCore, type CallRequest, type CallResult, type Ladder, type Provider, type Step } from "../../src/core/index.js";
 import { openDb } from "../../src/db/client.js";
 import { loadRules, seedRules } from "../../src/db/rules.js";
+import { setBudget } from "../../src/db/budgets.js";
 import { loadExtraLabels, mergeExtraLabels } from "../../src/db/extra-labels.js";
 import { MemoryStore } from "../../src/store/index.js";
 import { FakeTelegram, type TgUpdate } from "../../src/telegram/api.js";
@@ -490,6 +491,24 @@ describe("budget in the chat", () => {
     await say("תקציב");
     expect(brain.calls).toEqual([]);
     expect(tg.sent[0]!.text).toMatch(/^עוד אין תקציבים\. הצעה לפי הממוצע של אוקטובר 2026/); // no budget yet: the proposal
+  });
+
+  it("a closed-month answer gets one insight line: budget, savings target, income trend; a longer period gets none", async () => {
+    const SAVE = "השקעות וחסכונות";
+    const sep = sheetTotals({ D15: { label: "משכורת" }, F15: { value: 9000 }, L33: { label: "קניות בסופר" }, N33: { value: 500 } })!;
+    const octFull = sheetTotals({ D15: { label: "משכורת" }, F15: { value: 9300 }, L33: { label: "קניות בסופר" }, N33: { value: 432.15 }, D33: { label: "חסכון" }, F33: { value: 300 } })!;
+    const q = (intent: string, from = "2026-10-01", to = "2026-10-31") => ({ intent, from, to } as Partial<Intent>);
+    const { db, tg, say } = await setup({
+      "סופר": { ...q("spending_query"), category: FOOD }, "חסכנו": q("savings_query"), "הכנסנו": q("income_query"),
+      "סופר שנה": { ...q("spending_query", "2026-09-01", "2026-10-31"), category: FOOD },
+    }, [], new Map([["2026-09", sep], ["2026-10", octFull]]));
+    await setBudget(db, { category: FOOD, subcategory: null, amount: 400, fromMonth: "2026-09", createdBy: "owner" });
+    await setBudget(db, { category: SAVE, subcategory: null, amount: 500, fromMonth: "2026-09", createdBy: "owner" });
+    for (const m of ["סופר", "חסכנו", "הכנסנו", "סופר שנה"]) await say(m);
+    expect(tg.sent[0]!.text).toContain("\nתקציב 400 ₪ · חריגה של 32.15 ₪");
+    expect(tg.sent[1]!.text).toContain("\nיעד 500 ₪ · חסר 200 ₪ ליעד");
+    expect(tg.sent[2]!.text).toContain("\nלעומת חודש קודם +300 ₪ · לעומת הממוצע +300 ₪");
+    expect(tg.sent[3]!.text).not.toContain("תקציב");
   });
 
   it("a budget message is read once by the model and saved only after ✓", async () => {

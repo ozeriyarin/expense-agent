@@ -242,13 +242,15 @@ export function createChat(deps: ChatDeps) {
       const total = sub ? income[sub] ?? 0 : sum(income);
       const what = sub ? `${INCOME} / ${sub}` : "הכנסנו";
       const detail = perMonthLines(p, (t) => (sub ? t[INCOME]?.[sub] ?? 0 : sum(t[INCOME]))) || (sub ? "" : lines(Object.entries(income)));
-      await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(total)}${detail ? `\n${detail}` : ""}${coverage(p)}`);
+      const insight = await budget.lineFor(it.from, it.to, INCOME, sub);
+      await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(total)}${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`);
       return;
     }
     if (it.intent === "savings_query") {
       const total = sum(p.totals[SAVINGS]);
       const detail = perMonthLines(p, (t) => sum(t[SAVINGS])) || lines(Object.entries(p.totals[SAVINGS] ?? {}));
-      await deps.tg.sendMessage(chatId, `${head} · חסכנו: ${money(total)}${detail ? `\n${detail}` : ""}${coverage(p)}`);
+      const insight = await budget.lineFor(it.from, it.to, SAVINGS, null);
+      await deps.tg.sendMessage(chatId, `${head} · חסכנו: ${money(total)}${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`);
       return;
     }
 
@@ -268,7 +270,8 @@ export function createChat(deps: ChatDeps) {
       detail = lines(Object.entries(p.totals).filter(([c]) => c !== INCOME && c !== SAVINGS).map(([c, l]) => [c, sum(l)] as [string, number]));
     }
     const what = [category, sub].filter(Boolean).join(" / ") || "כל ההוצאות";
-    await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(total)}${detail ? `\n${detail}` : ""}${coverage(p)}`);
+    const insight = category ? await budget.lineFor(it.from, it.to, category, sub) : "";
+    await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(total)}${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`);
   }
 
   /** A month's export sent as a file: saved for the month that just ended, then ▶ runs it. */
