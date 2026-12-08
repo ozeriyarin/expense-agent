@@ -50,6 +50,16 @@ starting budget, shown as a list with one ✓ to accept all and ✏️ per block
 4. The summary after ✓ arrives once per approved month.
 5. No model call computes or words a budget answer; "תקציב" alone needs no model call at all, and setting a budget uses
    only the existing intent read (test: the fake provider's call count).
+6. Year over year (added 2026-12-08, owner): only months closed in both years are compared (tests on a two-year book).
+
+## Added 2026-12-08: year over year (owner's yes)
+Both year workbooks are in the ledger, so these are code only, 0 USD.
+- **A. Same month last year.** Every monthly comparison also shows the change vs the same month a year earlier, in the
+  report and in the line under a one-month answer.
+- **B. Same period last year.** An answer for a period longer than a month (a year, a range) gets one line vs the same
+  months a year earlier, with the percent; only months closed in both years count, and the line names them.
+- **C. Year vs year.** "השוואה שנתית" / "השוואה 2026", matched in code: per block this year, last year, difference and
+  percent, then income, savings, balance and the 3 lines that changed most; same months in both years.
 
 ## Not in this spec
 Mid-month projections from card data (would need roadmap item 5, automatic files), the dashboard (item 4), anomaly

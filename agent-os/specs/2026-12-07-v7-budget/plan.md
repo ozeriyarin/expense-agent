@@ -37,5 +37,13 @@ guard. Then a service redeploy and the owner's phone check.
 8. **Notes and deploy.** README/CLAUDE.md lines for the new commands, project note, service redeploy, phone check:
    "תקציב", accept the proposal, set one budget, a spending question with the line.
 
+Added 2026-12-08 (spec "year over year"), built before step 7:
+6a. **Same month last year (A).** `compare.ts` lines get `lastYear` / `vsLastYear` (month minus 12 from the ledger);
+    the report and the one-line answer show "לעומת אותו חודש אשתקד".
+6b. **Same period last year (B).** `samePeriodLastYear` in `compare.ts` over the closed months whose counterpart exists;
+    `periodLine` in `text.ts`; added under answers for periods longer than one month.
+6c. **Year vs year (C).** `compareYears` in `compare.ts`, `yearReport` in `text.ts`, command "השוואה שנתית" /
+    "השוואה <year>" in `budget-menu.ts`, no model call.
+
 ## Not in this plan
 Mid-month alerts (B5d, declined), card-data projections (roadmap item 5), the dashboard (item 4).

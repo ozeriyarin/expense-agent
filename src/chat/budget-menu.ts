@@ -2,11 +2,11 @@ import { CATEGORIES, isKnownLabel, type Taxonomy } from "../categorize/taxonomy.
 import type { Db } from "../db/client.js";
 import { budgetsFor, hasBudgets, setBudget } from "../db/budgets.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
-import { averageBudgets, compareMonth, lastClosedMonth } from "../insights/compare.js";
-import { answerLine, fullReport, money } from "../insights/text.js";
+import { averageBudgets, compareMonth, compareYears, lastClosedMonth, samePeriodLastYear } from "../insights/compare.js";
+import { answerLine, fullReport, money, periodLine, yearReport } from "../insights/text.js";
 import { monthName } from "../month/reminder.js";
 import type { Buttons, TelegramApi } from "../telegram/api.js";
-import { INCOME, SAVINGS, type Ledger } from "./ledger.js";
+import { INCOME, SAVINGS, type Ledger, type Totals } from "./ledger.js";
 import { clearState, getState, setState } from "./store.js";
 
 /**
@@ -46,6 +46,13 @@ export function budgetCommand(text: string, today: string): string | null | unde
   if (m[2]) return `${m[2]}-${mm}`;
   const year = Number(today.slice(0, 4));
   return `${year}-${mm}` <= today.slice(0, 7) ? `${year}-${mm}` : `${year - 1}-${mm}`;
+}
+
+/** "השוואה שנתית", "השוואת שנים", "השוואה 2026": the year asked, null for the latest one, undefined if not this command. */
+export function yearCommand(text: string): number | null | undefined {
+  const m = /^(?:השוואה שנתית|השוואת שנים|השוואה)(?:\s+(\d{4}))?$/.exec(text.trim());
+  if (!m) return undefined;
+  return m[1] ? Number(m[1]) : null;
 }
 
 export function budgetMenu(deps: BudgetMenuDeps) {
@@ -117,11 +124,27 @@ export function budgetMenu(deps: BudgetMenuDeps) {
   return {
     report,
 
-    /** "\n" + one insight line for an answer about exactly one closed month (spec v7 B5b), or "" when there is none. */
-    async lineFor(from: string, to: string, category: string, subcategory: string | null): Promise<string> {
+    /** "השוואה שנתית": `year`, or the year of the last closed month, vs the year before. */
+    async yearCompare(chatId: number, year: number | null): Promise<void> {
+      await deps.refreshLedger?.();
+      const ledger = deps.ledger ?? new Map();
+      const y = year ?? Number((lastClosedMonth(ledger, deps.today()) ?? deps.today()).slice(0, 4));
+      const r = compareYears(ledger, y, deps.today());
+      await tg.sendMessage(chatId, r ? yearReport(r) : `אין חודשים סגורים גם ב-${y} וגם ב-${y - 1} להשוואה.`);
+    },
+
+    /**
+     * "\n" + one insight line under an answer, or "": for one closed month the budget / target / trend line (spec v7 B5b,
+     * with the same month last year); for a longer period the same period last year (B). `pick` reads the asked number.
+     */
+    async lineFor(from: string, to: string, category: string | null, subcategory: string | null, pick: (t: Totals) => number): Promise<string> {
       const month = from.slice(0, 7);
       const ledger = deps.ledger ?? new Map();
-      if (to.slice(0, 7) !== month || month >= current() || !ledger.has(month)) return "";
+      if (to.slice(0, 7) !== month) {
+        const r = samePeriodLastYear(ledger, from, to, deps.today(), pick);
+        return r ? `\n${periodLine(r)}` : "";
+      }
+      if (!category || month >= current() || !ledger.has(month)) return "";
       const i = compareMonth(ledger, await budgetsFor(db, month), month);
       const l = subcategory
         ? i.labels.find((x) => x.category === category && x.subcategory === subcategory)

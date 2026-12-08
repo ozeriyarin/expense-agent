@@ -1,5 +1,6 @@
 import { monthName } from "../month/reminder.js";
-import type { Line, MonthInsights, Move } from "./compare.js";
+import { INCOME, SAVINGS } from "../chat/ledger.js";
+import type { Line, MonthInsights, Move, YearInsights, YearLine } from "./compare.js";
 
 /** Fixed Hebrew wording for budget insights (spec v7 B4): every number comes from compare.ts, no model call. */
 
@@ -13,8 +14,10 @@ export function budgetStatus(l: Line): string | null {
   return l.diff > 0 ? `חריגה של ${money(l.diff)}` : `נשאר ${money(-l.diff)}`;
 }
 
+const yearPart = (l: Line) => (l.vsLastYear !== null ? `לעומת אותו חודש אשתקד ${signed(l.vsLastYear)}` : "");
+
 function trend(l: Line): string {
-  return [l.vsLast !== null && `לעומת חודש קודם ${signed(l.vsLast)}`, l.vsAverage !== null && `לעומת הממוצע ${signed(l.vsAverage)}`]
+  return [l.vsLast !== null && `לעומת חודש קודם ${signed(l.vsLast)}`, l.vsAverage !== null && `לעומת הממוצע ${signed(l.vsAverage)}`, yearPart(l)]
     .filter(Boolean).join(" · ");
 }
 
@@ -59,7 +62,32 @@ export function fullReport(i: MonthInsights): string {
 export function answerLine(l: Line): string | null {
   if (l.kind === "income") return trend(l) || null;
   const status = budgetStatus(l);
-  return status ? `${l.kind === "savings" ? "יעד" : "תקציב"} ${money(l.budget!)} · ${status}` : null;
+  const parts = [status && `${l.kind === "savings" ? "יעד" : "תקציב"} ${money(l.budget!)} · ${status}`, yearPart(l)].filter(Boolean);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+const range = (months: string[]) => (months.length === 1 ? monthName(months[0]!) : `${monthName(months[0]!)} עד ${monthName(months.at(-1)!)}`);
+const pctText = (pct: number | null) => (pct === null ? "" : ` (${pct > 0 ? "+" : pct < 0 ? "−" : ""}${Math.abs(pct)}%)`);
+
+/** Under an answer for a longer period: vs the same months a year earlier, naming the months compared. */
+export function periodLine(r: { months: string[]; change: number; pct: number | null }): string {
+  const year = Number(r.months[0]!.slice(0, 4)) - 1;
+  return `לעומת אותה תקופה ב-${year}: ${signed(r.change)}${pctText(r.pct)} (${range(r.months)})`;
+}
+
+/** "השוואה שנתית": every block this year vs last year over the same closed months. */
+export function yearReport(y: YearInsights): string {
+  const row = (l: YearLine) => `${money(l.now)} מול ${money(l.before)} · ${signed(l.change)}${pctText(l.pct)}`;
+  const out = [`השוואה שנתית · ${y.year} מול ${y.year - 1} (${range(y.months).replace(/ \d{4}/g, "")})`, "הוצאות:"];
+  for (const b of y.blocks.filter((x) => x.category !== INCOME && x.category !== SAVINGS)) out.push(`• ${b.category}: ${row(b)}`);
+  out.push(`סה"כ הוצאות: ${row(y.expenses)}`);
+  const inc = y.blocks.find((x) => x.category === INCOME);
+  const sav = y.blocks.find((x) => x.category === SAVINGS);
+  if (inc) out.push(`הכנסות: ${row(inc)}`);
+  if (sav) out.push(`חסכונות: ${row(sav)}`);
+  out.push(`מאזן: ${row(y.balance)}`);
+  if (y.moves.length) out.push(`השינויים הגדולים: ${y.moves.map(moveText).join(", ")}`);
+  return out.join("\n");
 }
 
 /** Sent once after ✓ on a month: blocks over budget, savings under target, income trend and the biggest moves. */

@@ -10,7 +10,7 @@ import { answerSlot } from "../month/slots.js";
 import { addRule } from "../db/rules.js";
 import { saveExtraLabel } from "../db/extra-labels.js";
 import { rulesMenu } from "./rules-menu.js";
-import { budgetCommand, budgetMenu } from "./budget-menu.js";
+import { budgetCommand, budgetMenu, yearCommand } from "./budget-menu.js";
 import { labelRows, STALE_LABEL } from "./menus.js";
 import { monthName, previousMonth, saveUpload } from "../month/reminder.js";
 import type { Store } from "../store/index.js";
@@ -63,6 +63,7 @@ export const HELP = [
   "• \"שאלות\" כדי לראות את השאלות הפתוחות שלי",
   "• \"חוקים\" לרשימת החוקים (או \"חוקים זארה\" לחיפוש), ❌ מכבה חוק; \"חוק חדש\" כדי להוסיף",
   "• \"תקציב\" להשוואה של החודש שנסגר (או \"תקציב אוקטובר\"); \"תקציב סופר 3000\" או \"יעד חיסכון 2000\" כדי לקבוע",
+  "• \"השוואה שנתית\" (או \"השוואה 2026\") להשוואה מול השנה הקודמת",
 ].join("\n");
 
 const money = (n: number) => `${n.toLocaleString("he-IL", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₪`;
@@ -242,14 +243,14 @@ export function createChat(deps: ChatDeps) {
       const total = sub ? income[sub] ?? 0 : sum(income);
       const what = sub ? `${INCOME} / ${sub}` : "הכנסנו";
       const detail = perMonthLines(p, (t) => (sub ? t[INCOME]?.[sub] ?? 0 : sum(t[INCOME]))) || (sub ? "" : lines(Object.entries(income)));
-      const insight = await budget.lineFor(it.from, it.to, INCOME, sub);
+      const insight = await budget.lineFor(it.from, it.to, INCOME, sub, (t) => (sub ? t[INCOME]?.[sub] ?? 0 : sum(t[INCOME])));
       await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(total)}${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`);
       return;
     }
     if (it.intent === "savings_query") {
       const total = sum(p.totals[SAVINGS]);
       const detail = perMonthLines(p, (t) => sum(t[SAVINGS])) || lines(Object.entries(p.totals[SAVINGS] ?? {}));
-      const insight = await budget.lineFor(it.from, it.to, SAVINGS, null);
+      const insight = await budget.lineFor(it.from, it.to, SAVINGS, null, (t) => sum(t[SAVINGS]));
       await deps.tg.sendMessage(chatId, `${head} · חסכנו: ${money(total)}${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`);
       return;
     }
@@ -270,7 +271,8 @@ export function createChat(deps: ChatDeps) {
       detail = lines(Object.entries(p.totals).filter(([c]) => c !== INCOME && c !== SAVINGS).map(([c, l]) => [c, sum(l)] as [string, number]));
     }
     const what = [category, sub].filter(Boolean).join(" / ") || "כל ההוצאות";
-    const insight = category ? await budget.lineFor(it.from, it.to, category, sub) : "";
+    const pick = (t: Totals) => (category && sub ? t[category]?.[sub] ?? 0 : category ? sum(t[category]) : balanceOf(t).expenses);
+    const insight = await budget.lineFor(it.from, it.to, category, sub, pick);
     await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(total)}${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`);
   }
 
@@ -299,6 +301,8 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     if (rulesCmd) { await rules.list(chatId, (rulesCmd[1] ?? "").trim()); return; }
     const budgetMonth = budgetCommand(text, deps.today());
     if (budgetMonth !== undefined) { await budget.report(chatId, budgetMonth); return; }
+    const compareYear = yearCommand(text);
+    if (compareYear !== undefined) { await budget.yearCompare(chatId, compareYear); return; }
     const blocked = rulesGuard(text);
     if (blocked) { log("chat.rules_guard", { reason: blocked }); await deps.tg.sendMessage(chatId, "אני לא יכול לקבל את ההודעה הזאת (אל תשלחו מספרי כרטיס או חשבון)."); return; }
 

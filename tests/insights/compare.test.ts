@@ -32,7 +32,7 @@ describe("compareMonth", () => {
     expect(r.lastMonth).toBe("2026-09");
     expect(r.averageOver).toEqual(["2026-07", "2026-08", "2026-09"]);
     expect(block(FOOD)).toEqual({ category: FOOD, subcategory: null, kind: "expense", actual: 1250, budget: 1000, diff: 250, pct: 125,
-      last: 1500, vsLast: -250, average: 1200, vsAverage: 50 });
+      last: 1500, vsLast: -250, average: 1200, vsAverage: 50, lastYear: null, vsLastYear: null });
     expect(block(FUN)).toMatchObject({ actual: 450, budget: null, diff: null, pct: null, last: 200, vsLast: 250, average: 200 });
   });
 
