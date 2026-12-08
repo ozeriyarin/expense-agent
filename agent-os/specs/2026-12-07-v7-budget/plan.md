@@ -11,7 +11,7 @@ guard. Then a service redeploy and the owner's phone check.
 - Budgets: a new DB table. The insight code is pure functions over (ledger, budgets, month).
 
 ## Steps
-1. **Budgets table (B1).** `budgets (id, category, subcategory NULL, amount, from_month, created_by, created_at)` in
+1. **Budgets table (B1).** `budgets (id, category, subcategory ('' for the whole block), amount, from_month, created_by, created_at)` in
    `src/db/schema.ts`; `src/db/budgets.ts` with `setBudget` (inserts a row; a change is a new row from a month on) and
    `budgetsFor(month)` (per category/label, the row with the latest `from_month <= month`). Amount 0 means "no budget".
 2. **Comparisons (B3).** `src/insights/compare.ts`, pure: per expense block and the savings block for a month: spent, budget, difference,

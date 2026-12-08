@@ -139,6 +139,16 @@ export const SCHEMA: string[] = [
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (category, label, month)
   )`,
+  // Monthly budgets per block ('' subcategory) or label; a change is a new row from a month on (spec v7 B1).
+  `CREATE TABLE IF NOT EXISTS budgets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    category TEXT NOT NULL,
+    subcategory TEXT NOT NULL DEFAULT '',
+    amount REAL NOT NULL,
+    from_month TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
   // Telegram update ids already handled; a re-sent update is dropped (D3).
   `CREATE TABLE IF NOT EXISTS tg_updates (
     update_id INTEGER PRIMARY KEY,

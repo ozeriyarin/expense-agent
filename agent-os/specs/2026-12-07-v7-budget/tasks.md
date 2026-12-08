@@ -3,7 +3,7 @@
 Numbers follow `plan.md`. A task is done when its tests pass, typecheck is clean and the guard is green; task 8 is
 done only after the owner's phone check.
 
-- [ ] 1. `budgets` table, `setBudget`, `budgetsFor` (test: a change in month M leaves earlier months unchanged)
+- [ ] 1. `budgets` table, `setBudget`, `budgetsFor` (test: a change in month M leaves earlier months unchanged) (built 2026-12-08, 4 tests, 263 total; real check with task 8)
 - [ ] 2. Comparisons: vs budget, vs last closed month, vs 3-month average (test: every number equals the synthetic book's totals)
 - [ ] 3. Hebrew templates: full report, one line, summary after ✓ (tests on fixed inputs)
 - [ ] 4. "תקציב" matched in code; intents `budget_set` / `budget_query`; pending `budget` with ✓ / ✏️ (test: saved only after ✓; the fake model records no call for "תקציב")
