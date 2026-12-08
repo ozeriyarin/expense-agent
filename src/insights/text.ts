@@ -114,11 +114,17 @@ export function detailsReport(i: MonthInsights): string {
   return out.join("\n");
 }
 
-/** One line under an answer about one closed month: budget or target status, or the income trend. */
+/** One line under an answer about one closed month (spec v7c R5): vs the average first, then last year and the budget. */
 export function answerLine(l: Line): string | null {
-  if (l.kind === "income") return trend(l) || null;
-  const status = budgetStatus(l);
-  const parts = [status && `${l.kind === "savings" ? "יעד" : "תקציב"} ${money(l.budget!)} · ${status}`, yearPart(l)].filter(Boolean);
+  // Savings answers already carry 🟠 in their head and target badge.
+  const withMark = (change: number) => [arrow(change), l.kind === "savings" ? "" : mark(l.kind, change)].filter(Boolean).join(" ");
+  const badge = budgetBadge(l);
+  const parts = [
+    l.vsAverage !== null && `מול הממוצע ${withMark(l.vsAverage)}`,
+    l.kind === "income" && l.vsLast !== null && `מול חודש קודם ${arrow(l.vsLast)}`,
+    l.vsLastYear !== null && `מול אשתקד ${arrow(l.vsLastYear)}`,
+    badge && `${l.kind === "savings" ? "יעד" : "תקציב"} ${shekels(l.budget!)} ${badge}`,
+  ].filter(Boolean);
   return parts.length ? parts.join(" · ") : null;
 }
 
@@ -128,7 +134,7 @@ const pctText = (pct: number | null) => (pct === null ? "" : ` (${pct > 0 ? "+" 
 /** Under an answer for a longer period: vs the same months a year earlier, naming the months compared. */
 export function periodLine(r: { months: string[]; change: number; pct: number | null }): string {
   const year = Number(r.months[0]!.slice(0, 4)) - 1;
-  return `לעומת אותה תקופה ב-${year}: ${signed(r.change)}${pctText(r.pct)} (${range(r.months)})`;
+  return `מול אותה תקופה ב-${year}: ${arrow(r.change)}${r.pct === null ? "" : ` (${signedPercent(r.pct)})`} · ${monthRange(r.months[0]!, r.months.at(-1)!)}`;
 }
 
 /** "השוואה שנתית": every block this year vs last year over the same closed months. */

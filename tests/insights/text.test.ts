@@ -76,11 +76,12 @@ describe("budget texts", () => {
     expect(budgetStatus(block(INCOME))).toBeNull();
   });
 
-  it("one line under an answer", () => {
-    expect(answerLine(block(FOOD))).toBe("תקציב 1,000 ₪ · חריגה של 250 ₪");
-    expect(answerLine(block(SAVINGS))).toBe("יעד 600 ₪ · חסר 300 ₪ ליעד");
-    expect(answerLine(block(INCOME))).toBe("לעומת חודש קודם −300 ₪ · לעומת הממוצע 0 ₪");
-    expect(answerLine(compareMonth(ledger, [], "2026-10").blocks.find((b) => b.category === FOOD)!)).toBeNull();
+  it("one line under an answer (spec v7c R5): the average first, then the budget", () => {
+    expect(answerLine(block(FOOD))).toBe("מול הממוצע 🔻 100 ₪ 🟢 · תקציב 1,000 ₪ 🔴 חריגה 250 ₪");
+    expect(answerLine(block(SAVINGS))).toBe("מול הממוצע 🔻 350 ₪ · יעד 600 ₪ 🟠 חסר 300 ₪ ליעד");
+    expect(answerLine(block(INCOME))).toBe("מול הממוצע ללא שינוי · מול חודש קודם 🔻 300 ₪");
+    expect(answerLine(compareMonth(ledger, [], "2026-10").blocks.find((b) => b.category === FOOD)!)).toBe("מול הממוצע 🔻 100 ₪ 🟢");
+    expect(answerLine(compareMonth(ledger, [], "2026-08").blocks.find((b) => b.category === FOOD)!)).toBeNull(); // nothing to compare
   });
 
   it("the summary after ✓", () => {

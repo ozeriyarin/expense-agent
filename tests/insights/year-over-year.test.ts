@@ -30,8 +30,8 @@ describe("A: same month last year", () => {
   it("the report and the one-month line say it", () => {
     const feb = compareMonth(ledger, [{ category: FOOD, subcategory: null, amount: 1200, fromMonth: "2026-01" }], "2026-02");
     expect(detailsReport(feb)).toContain("אשתקד 🔻 100 ₪");
-    expect(answerLine(feb.blocks.find((b) => b.category === FOOD)!)).toBe("תקציב 1,200 ₪ · נשאר 200 ₪ · לעומת אותו חודש אשתקד −100 ₪");
-    expect(answerLine(feb.blocks.find((b) => b.category === FUN)!)).toBe("לעומת אותו חודש אשתקד 0 ₪"); // no budget: last year only
+    expect(answerLine(feb.blocks.find((b) => b.category === FOOD)!)).toBe("מול הממוצע 🔻 200 ₪ 🟢 · מול אשתקד 🔻 100 ₪ · תקציב 1,200 ₪ 🟢 נשאר 200 ₪");
+    expect(answerLine(feb.blocks.find((b) => b.category === FUN)!)).toMatch(/· מול אשתקד ללא שינוי$/); // no budget: no budget part
   });
 });
 
@@ -39,7 +39,7 @@ describe("B: same period last year", () => {
   it("compares only months closed now whose month a year earlier exists", () => {
     const r = samePeriodLastYear(ledger, "2026-01-01", "2026-12-31", today, (t) => sum(t[FOOD]));
     expect(r).toEqual({ months: ["2026-01", "2026-02"], now: 2300, before: 2100, change: 200, pct: 10 });
-    expect(periodLine(r!)).toBe("לעומת אותה תקופה ב-2025: +200 ₪ (+10%) (ינואר 2026 עד פברואר 2026)");
+    expect(periodLine(r!)).toBe("מול אותה תקופה ב-2025: 🔺 200 ₪ (+10%) · ינואר–פברואר 2026");
     expect(samePeriodLastYear(ledger, "2025-01-01", "2025-12-31", today, (t) => sum(t[FOOD]))).toBeNull();
   });
 });

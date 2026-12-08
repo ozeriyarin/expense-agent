@@ -13,6 +13,7 @@ import { rulesMenu } from "./rules-menu.js";
 import { budgetCommand, budgetMenu, yearCommand } from "./budget-menu.js";
 import { labelRows, STALE_LABEL } from "./menus.js";
 import { monthName, previousMonth, saveUpload } from "../month/reminder.js";
+import { periodName, shekels, signedShekels } from "../insights/style.js";
 import type { Store } from "../store/index.js";
 import type { Buttons, TelegramApi, TgCallbackQuery, TgMessage, TgUpdate } from "../telegram/api.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
@@ -205,9 +206,10 @@ export function createChat(deps: ChatDeps) {
     return missing.length ? `\n(אין עדיין נתונים ל: ${monthList(missing)})` : "";
   };
   const lines = (entries: Array<[string, number]>, limit = 6) =>
-    entries.filter(([, v]) => v !== 0).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([l, v]) => `• ${l}: ${money(v)}`).join("\n");
+    entries.filter(([, v]) => Math.round(v) !== 0).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([l, v]) => `• ${l}: ${shekels(v)}`).join("\n");
+  // Months in calendar order, not by amount (spec v7c R5).
   const perMonthLines = (p: PeriodTotals, pick: (t: Totals) => number) =>
-    p.perMonth.size > 1 ? lines([...p.perMonth].map(([m, t]) => [monthList([m]), pick(t)] as [string, number]), 12) : "";
+    p.perMonth.size > 1 ? [...p.perMonth].sort(([a], [b]) => a.localeCompare(b)).map(([m, t]) => `• ${monthList([m])}: ${shekels(pick(t))}`).join("\n") : "";
 
   async function onQuery(chatId: number, asked: Intent): Promise<void> {
     // Safety net: "סופר" read as a business name is really the sheet line "קניות בסופר" when exactly one line contains it.
@@ -217,14 +219,16 @@ export function createChat(deps: ChatDeps) {
     if (!it.from || !it.to || !ISO.test(it.from) || !ISO.test(it.to)) { await deps.tg.sendMessage(chatId, "על איזו תקופה? למשל \"בנובמבר\"."); return; }
     const sub = it.subcategory?.trim() || null;
     await setState(deps.db, chatId, "last_query", { intent: it.intent, from: it.from, to: it.to, category: it.category, subcategory: sub, merchantWords: it.merchantWords });
-    const head = `${it.from} עד ${it.to}`;
+    // "מסעדות · נובמבר 2026: 651 ₪" (spec v7c R5): what, then the period in words, then whole shekels.
+    const head = periodName(it.from, it.to);
+    const answer = (what: string, total: string, rest = "") => `${what} · ${head}: ${total}${rest}`;
 
     // Merchant words need single rows, which only the DB has (the workbook holds totals per label).
     if (it.merchantWords && it.intent === "spending_query") {
       const s = await spending(deps.db, { from: it.from, to: it.to, category: it.category, subcategory: sub, merchantWords: it.merchantWords });
-      const what = [it.category, sub, it.merchantWords].filter(Boolean).join(" / ");
-      if (s.rows === 0) { await deps.tg.sendMessage(chatId, `${head} · ${what}: לא מצאתי שורות מסווגות. פירוט לפי בית עסק יש רק לחודשים שיובאו ממסמכי הבנק והאשראי.`); return; }
-      await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(s.total)} (${s.rows} שורות)\n${s.top.map((t) => `• ${t.label}: ${money(t.total)}`).join("\n")}`);
+      const what = sub ?? it.merchantWords;
+      if (s.rows === 0) { await deps.tg.sendMessage(chatId, `${what} · ${head}: לא מצאתי שורות מסווגות. פירוט לפי בית עסק יש רק לחודשים שיובאו ממסמכי הבנק והאשראי.`); return; }
+      await deps.tg.sendMessage(chatId, answer(what, shekels(s.total), ` (${s.rows} שורות)\n${s.top.map((t) => `• ${t.label}: ${shekels(t.total)}`).join("\n")}`));
       return;
     }
 
@@ -235,23 +239,23 @@ export function createChat(deps: ChatDeps) {
     if (it.intent === "balance_query") {
       const b = balanceOf(p.totals);
       const months = perMonthLines(p, (t) => balanceOf(t).balance);
-      await deps.tg.sendMessage(chatId, `${head} · מאזן: ${money(b.balance)}\nהכנסות ${money(b.income)} · חסכונות ${money(b.savings)} · הוצאות ${money(b.expenses)}${months ? `\n${months}` : ""}${coverage(p)}`);
+      const total = `${signedShekels(b.balance)} ${b.balance < 0 ? "🔴" : "🟢"}`;
+      await deps.tg.sendMessage(chatId, answer("מאזן", total, `\nהכנסות ${shekels(b.income)} · חסכונות ${shekels(b.savings)} 🟠 · הוצאות ${shekels(b.expenses)}${months ? `\n${months}` : ""}${coverage(p)}`));
       return;
     }
     if (it.intent === "income_query") {
       const income = p.totals[INCOME] ?? {};
       const total = sub ? income[sub] ?? 0 : sum(income);
-      const what = sub ? `${INCOME} / ${sub}` : "הכנסנו";
       const detail = perMonthLines(p, (t) => (sub ? t[INCOME]?.[sub] ?? 0 : sum(t[INCOME]))) || (sub ? "" : lines(Object.entries(income)));
       const insight = await budget.lineFor(it.from, it.to, INCOME, sub, (t) => (sub ? t[INCOME]?.[sub] ?? 0 : sum(t[INCOME])));
-      await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(total)}${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`);
+      await deps.tg.sendMessage(chatId, answer(sub ?? "הכנסות", shekels(total), `${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`));
       return;
     }
     if (it.intent === "savings_query") {
       const total = sum(p.totals[SAVINGS]);
       const detail = perMonthLines(p, (t) => sum(t[SAVINGS])) || lines(Object.entries(p.totals[SAVINGS] ?? {}));
       const insight = await budget.lineFor(it.from, it.to, SAVINGS, null, (t) => sum(t[SAVINGS]));
-      await deps.tg.sendMessage(chatId, `${head} · חסכנו: ${money(total)}${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`);
+      await deps.tg.sendMessage(chatId, answer("חסכונות 🟠", shekels(total), `${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`));
       return;
     }
 
@@ -270,10 +274,10 @@ export function createChat(deps: ChatDeps) {
       total = b.expenses;
       detail = lines(Object.entries(p.totals).filter(([c]) => c !== INCOME && c !== SAVINGS).map(([c, l]) => [c, sum(l)] as [string, number]));
     }
-    const what = [category, sub].filter(Boolean).join(" / ") || "כל ההוצאות";
+    const what = sub ?? category ?? "כל ההוצאות";
     const pick = (t: Totals) => (category && sub ? t[category]?.[sub] ?? 0 : category ? sum(t[category]) : balanceOf(t).expenses);
     const insight = await budget.lineFor(it.from, it.to, category, sub, pick);
-    await deps.tg.sendMessage(chatId, `${head} · ${what}: ${money(total)}${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`);
+    await deps.tg.sendMessage(chatId, answer(what, shekels(total), `${detail ? `\n${detail}` : ""}${insight}${coverage(p)}`));
   }
 
   /** A month's export sent as a file: saved for the month that just ended, then ▶ runs it. */

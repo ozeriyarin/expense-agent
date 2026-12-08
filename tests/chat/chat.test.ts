@@ -378,7 +378,7 @@ describe("spending questions", () => {
       await db.execute({ sql: "INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind, category, subcategory) VALUES (?, 'cal', '0000', ?, ?, ?, 'ILS', 'purchase', ?, 'בתי קפה')", args: [`${d}${m}`, d, m, a, FUN] });
     }
     await say("כמה על קפה בנובמבר");
-    expect(tg.sent[0]!.text).toMatch(/50\.5/);
+    expect(tg.sent[0]!.text).toBe("בתי קפה · נובמבר 2026: 51 ₪"); // 20 + 30.5, whole shekels (spec v7c R4)
     expect(tg.sent[0]!.text).not.toMatch(/99/); // October is outside the period
   });
 
@@ -434,7 +434,7 @@ describe("past months from the workbook", () => {
     await db.execute({ sql: "INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind, category, subcategory) VALUES ('j1', 'cal', '0000', '2026-01-05', 'מסעדה בדיונית', 777, 'ILS', 'purchase', ?, 'מסעדות')", args: [FUN] });
     await say("מסעדות 2026");
     const text = tg.sent[0]!.text;
-    expect(text).toContain(`${FUN} / מסעדות: 600 ₪`); // 300 + 200 from the sheet + 100 from the DB; the DB's January row is ignored
+    expect(text).toMatch(/^מסעדות · 2026: 600 ₪/); // 300 + 200 from the sheet + 100 from the DB; the DB's January row is ignored
     expect(text).toContain("אין עדיין נתונים ל: מרץ–אוקטובר 2026");
     expect(text).not.toContain("דצמבר"); // future months are not missing, they have not happened
   });
@@ -442,7 +442,7 @@ describe("past months from the workbook", () => {
   it("balance matches the sheet: income minus savings minus expenses", async () => {
     const { tg, say } = await setup({ "מאזן ינואר": { intent: "balance_query", from: "2026-01-01", to: "2026-01-31" } }, [], ledger);
     await say("מאזן ינואר");
-    expect(tg.sent[0]!.text).toMatch(/מאזן: 8,650 ₪\nהכנסות 10,000 ₪ · חסכונות 1,000 ₪ · הוצאות 350 ₪/);
+    expect(tg.sent[0]!.text).toMatch(/^מאזן · ינואר 2026: \+8,650 ₪ 🟢\nהכנסות 10,000 ₪ · חסכונות 1,000 ₪ 🟠 · הוצאות 350 ₪/);
   });
 
   it("checks the workbook for changes before answering from it (spec v6 D8)", async () => {
@@ -451,26 +451,26 @@ describe("past months from the workbook", () => {
     const refresh = async () => { for (const [k, v] of ledger) live.set(k, v); };
     const { tg, say } = await setup({ "מאזן ינואר": { intent: "balance_query", from: "2026-01-01", to: "2026-01-31" } }, [], live, refresh);
     await say("מאזן ינואר");
-    expect(tg.sent[0]!.text).toMatch(/מאזן: 8,650 ₪/);
+    expect(tg.sent[0]!.text).toMatch(/^מאזן · ינואר 2026: \+8,650 ₪/);
   });
 
   it("income is the income block only, not the expenses (bug 2026-12-07)", async () => {
     const { tg, say } = await setup({ "כמה הכנסנו": { intent: "income_query", from: "2026-01-01", to: "2026-01-31" } }, [], ledger);
     await say("כמה הכנסנו");
-    expect(tg.sent[0]!.text).toMatch(/הכנסנו: 10,000 ₪\n• משכורת: 10,000 ₪/);
+    expect(tg.sent[0]!.text).toMatch(/^הכנסות · ינואר 2026: 10,000 ₪\n• משכורת: 10,000 ₪/);
     expect(tg.sent[0]!.text).not.toMatch(/הוצאות/);
   });
 
   it("income can name one line", async () => {
     const { tg, say } = await setup({ "משכורת": { intent: "income_query", from: "2026-01-01", to: "2026-01-31", subcategory: "משכורת" } }, [], ledger);
     await say("משכורת");
-    expect(tg.sent[0]!.text).toMatch(/הכנסות \/ משכורת: 10,000 ₪/);
+    expect(tg.sent[0]!.text).toMatch(/^משכורת · ינואר 2026: 10,000 ₪/);
   });
 
   it("savings are the savings block only, with a line per month", async () => {
     const { tg, say } = await setup({ "כמה חסכנו": { intent: "savings_query", from: "2026-01-01", to: "2026-02-28" } }, [], ledger);
     await say("כמה חסכנו");
-    expect(tg.sent[0]!.text).toMatch(/חסכנו: 1,000 ₪\n• ינואר 2026: 1,000 ₪/);
+    expect(tg.sent[0]!.text).toMatch(/^חסכונות 🟠 · ינואר–פברואר 2026: 1,000 ₪\n• ינואר 2026: 1,000 ₪/);
   });
 
   it("a sheet-line word read as a business name still answers from the line (bug 2026-12-07)", async () => {
@@ -479,7 +479,7 @@ describe("past months from the workbook", () => {
     const asked = { intent: "spending_query", from: "2026-10-01", to: "2026-10-31", category: FOOD, merchantWords: "סופר" } as const;
     const { tg, say } = await setup({ "סופר": asked }, [], new Map([["2026-10", oct]]));
     await say("סופר");
-    expect(tg.sent[0]!.text).toContain(`${FOOD} / קניות בסופר: 432.15 ₪`);
+    expect(tg.sent[0]!.text).toContain("קניות בסופר · אוקטובר 2026: 432 ₪");
   });
 
   it("a real business name still searches single rows", async () => {
@@ -512,9 +512,10 @@ describe("budget in the chat", () => {
     await setBudget(db, { category: FOOD, subcategory: null, amount: 400, fromMonth: "2026-09", createdBy: "owner" });
     await setBudget(db, { category: SAVE, subcategory: null, amount: 500, fromMonth: "2026-09", createdBy: "owner" });
     for (const m of ["סופר", "חסכנו", "הכנסנו", "סופר שנה"]) await say(m);
-    expect(tg.sent[0]!.text).toContain("\nתקציב 400 ₪ · חריגה של 32.15 ₪");
-    expect(tg.sent[1]!.text).toContain("\nיעד 500 ₪ · חסר 200 ₪ ליעד");
-    expect(tg.sent[2]!.text).toContain("\nלעומת חודש קודם +300 ₪ · לעומת הממוצע +300 ₪");
+    // Spec v7c R5: whole shekels, the average first (September only), then the budget.
+    expect(tg.sent[0]!.text).toBe(`${FOOD} · אוקטובר 2026: 432 ₪\n• קניות בסופר: 432 ₪\nמול הממוצע 🔻 68 ₪ 🟢 · תקציב 400 ₪ 🔴 חריגה 32 ₪`);
+    expect(tg.sent[1]!.text).toContain("\nמול הממוצע 🔺 300 ₪ · יעד 500 ₪ 🟠 חסר 200 ₪ ליעד");
+    expect(tg.sent[2]!.text).toContain("\nמול הממוצע 🔺 300 ₪ 🟢 · מול חודש קודם 🔺 300 ₪");
     expect(tg.sent[3]!.text).not.toContain("תקציב");
   });
 
