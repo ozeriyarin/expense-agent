@@ -53,7 +53,10 @@ npm run questions            # answer pending "ask when unsure" rows
 ## Layout
 
 `src/core` (hooks, budget, ladders, walker, tracing) | `src/providers` (anthropic, gemini, fake) | `src/parsers` |
-`src/dedup` | `src/db` | `src/cli`. Tests mirror this under `tests/`, 60 cases, all offline.
+`src/dedup` | `src/db` | `src/categorize` | `src/chat` (Telegram chat, rules and budget menus, ledger) |
+`src/insights` (budget comparisons and their fixed Hebrew texts) | `src/month` | `src/export` | `src/gate` |
+`src/store` | `src/cloud` | `src/server` | `src/telegram` | `src/eval` | `src/cli`. Tests mirror this under `tests/`,
+all offline.
 
 ## Environment
 
