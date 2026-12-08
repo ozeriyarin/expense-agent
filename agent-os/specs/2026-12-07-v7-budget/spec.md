@@ -43,12 +43,13 @@ Recommended: a, b, c; not d.
 **B6. Starting budgets.** Either the owner types each one, or the bot proposes each block's 3-month average as the
 starting budget, shown as a list with one ✓ to accept all and ✏️ per block. Recommended: propose from the average.
 
-## Acceptance criteria (draft)
+## Acceptance criteria
 1. A budget set in chat is saved only after ✓ and listed by "תקציב".
 2. For a closed month, every number in a comparison equals the workbook's totals (test on a synthetic book).
 3. A budget changed in month M leaves earlier months' comparisons unchanged (test).
 4. The summary after ✓ arrives once per approved month.
-5. No model call in any budget path (test: the fake provider records zero calls).
+5. No model call computes or words a budget answer; "תקציב" alone needs no model call at all, and setting a budget uses
+   only the existing intent read (test: the fake provider's call count).
 
 ## Not in this spec
 Mid-month projections from card data (would need roadmap item 5, automatic files), the dashboard (item 4), anomaly
