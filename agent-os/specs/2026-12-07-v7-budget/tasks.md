@@ -14,4 +14,4 @@ item (owner 2026-12-08).
 - [x] 6b. Same period last year under answers for longer periods, closed months in both years only (2026-12-08; spending, income and savings answers)
 - [x] 6c. "השוואה שנתית" / "השוואה <year>": year vs year per block, income, savings, balance, top moves (2026-12-08; also "השוואת שנים"; 5 tests on a two-year book, 289 total)
 - [x] 7. Summary after ✓ on a month, once per month (test: a second approval sends nothing) (2026-12-08: `src/insights/summary.ts`, appended to the ✓ reply after the workbook reload, on the PC bot and the cloud task alike; once-marker in `chat_state`; 291 tests)
-- [ ] 8. Notes, service redeploy, owner's phone check
+- [x] 8. Notes, service redeploy, owner's phone check (2026-12-08: revision 00005 at 52f2572, all six phone steps passed)
