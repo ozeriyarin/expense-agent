@@ -43,6 +43,9 @@ export { monthName };
 const lastDay = (month: string) => new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
 const short = (iso: string) => `${Number(iso.slice(8, 10))}.${Number(iso.slice(5, 7))}.${iso.slice(0, 4)}`;
 
+/** Whole months from `first` to `last` (YYYY-MM) in words. */
+export const monthRange = (first: string, last: string) => (first === last ? monthName(first) : periodName(`${first}-01`, `${last}-${lastDay(last)}`));
+
 /** A period in words: "נובמבר 2026", "ספטמבר–נובמבר 2026", "2026", "1–8 בדצמבר 2026"; other ranges as dates. */
 export function periodName(from: string, to: string): string {
   const fm = from.slice(0, 7), tm = to.slice(0, 7);

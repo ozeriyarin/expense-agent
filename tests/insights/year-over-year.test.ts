@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { yearCommand } from "../../src/chat/budget-menu.js";
 import { INCOME, SAVINGS, sum, type Ledger } from "../../src/chat/ledger.js";
 import { compareMonth, compareYears, samePeriodLastYear } from "../../src/insights/compare.js";
-import { answerLine, fullReport, periodLine, yearReport } from "../../src/insights/text.js";
+import { answerLine, detailsReport, periodLine, yearReport } from "../../src/insights/text.js";
 
 // Synthetic two-year book: invented amounts only.
 const FOOD = "סופר, מזון ופארם";
@@ -29,7 +29,7 @@ describe("A: same month last year", () => {
 
   it("the report and the one-month line say it", () => {
     const feb = compareMonth(ledger, [{ category: FOOD, subcategory: null, amount: 1200, fromMonth: "2026-01" }], "2026-02");
-    expect(fullReport(feb)).toContain("לעומת אותו חודש אשתקד −100 ₪");
+    expect(detailsReport(feb)).toContain("אשתקד 🔻 100 ₪");
     expect(answerLine(feb.blocks.find((b) => b.category === FOOD)!)).toBe("תקציב 1,200 ₪ · נשאר 200 ₪ · לעומת אותו חודש אשתקד −100 ₪");
     expect(answerLine(feb.blocks.find((b) => b.category === FUN)!)).toBe("לעומת אותו חודש אשתקד 0 ₪"); // no budget: last year only
   });

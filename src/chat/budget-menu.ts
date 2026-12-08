@@ -3,7 +3,7 @@ import type { Db } from "../db/client.js";
 import { budgetsFor, hasBudgets, setBudget } from "../db/budgets.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
 import { averageBudgets, compareMonth, compareYears, labelLine, lastClosedMonth, samePeriodLastYear } from "../insights/compare.js";
-import { answerLine, fullReport, money, periodLine, yearReport } from "../insights/text.js";
+import { answerLine, detailsReport, headlineReport, money, periodLine, yearReport } from "../insights/text.js";
 import { monthName } from "../month/reminder.js";
 import type { Buttons, TelegramApi } from "../telegram/api.js";
 import { INCOME, SAVINGS, type Ledger, type Totals } from "./ledger.js";
@@ -92,7 +92,16 @@ export function budgetMenu(deps: BudgetMenuDeps) {
       await tg.sendMessage(chatId, `ל${monthName(target)} אין עדיין נתונים מלאים בגיליון. השוואה לתקציב יש רק לחודש שנסגר, כי הכרטיסים והבנק מגיעים אחרי סוף החודש.`);
       return;
     }
-    await tg.sendMessage(chatId, fullReport(compareMonth(ledger, await budgetsFor(db, target), target)));
+    const details: Buttons = [[{ text: "📋 פירוט לפי בלוקים", data: `T:d:${target}` }]];
+    await tg.sendMessage(chatId, headlineReport(compareMonth(ledger, await budgetsFor(db, target), target)), details);
+  }
+
+  /** 📋 under a headline: the same month's details, read again so a changed budget or sheet shows. */
+  async function sendDetails(chatId: number, month: string): Promise<void> {
+    await deps.refreshLedger?.();
+    const ledger = deps.ledger;
+    if (!ledger?.has(month)) { await tg.sendMessage(chatId, "אין נתונים לחודש הזה בגיליון."); return; }
+    await tg.sendMessage(chatId, detailsReport(compareMonth(ledger, await budgetsFor(db, month), month)));
   }
 
   /** Taps on the starting-budget proposal: "pa" saves all, "pe:<i>" edits one, "px" cancels. */
@@ -184,6 +193,7 @@ export function budgetMenu(deps: BudgetMenuDeps) {
     /** Taps whose data starts with "T:". */
     async onTap(user: string, chatId: number, msgId: number, a?: string, b?: string): Promise<void> {
       if (a === "pa" || a === "pe" || a === "px") { await onProposalTap(user, chatId, msgId, a, b); return; }
+      if (a === "d" && b && /^\d{4}-\d{2}$/.test(b)) { await sendDetails(chatId, b); return; }
       const draft = await getState<Draft>(db, chatId, DRAFT, WAIT_MINUTES);
       if (!draft) { await tg.editMessage(chatId, msgId, "פג הזמן. שלח את התקציב שוב, למשל \"תקציב סופר 3000\"."); return; }
       if (a === "x") { await clearState(db, chatId, DRAFT); await tg.editMessage(chatId, msgId, "בוטל."); return; }

@@ -38,9 +38,18 @@ describe("budget menu", () => {
     const { db, tg, menu } = await setup();
     await setBudget(db, { category: FOOD, subcategory: null, amount: 1000, fromMonth: "2026-09", createdBy: "owner" });
     await menu.report(5, null);
-    expect(tg.sent[0]!.text).toMatch(/^תקציב · אוקטובר 2026/);
+    expect(tg.sent[0]!.text).toMatch(/^📊 תקציב · אוקטובר 2026/);
     await menu.report(5, "2026-11");
     expect(tg.sent[1]!.text).toMatch(/רק לחודש שנסגר/);
+  });
+
+  it("📋 under the headline sends that month's details (spec v7c R2)", async () => {
+    const { db, tg, menu } = await setup();
+    await setBudget(db, { category: FOOD, subcategory: null, amount: 1000, fromMonth: "2026-09", createdBy: "owner" });
+    await menu.report(5, null);
+    expect(tg.sent[0]!.buttons).toEqual([[{ text: "📋 פירוט לפי בלוקים", data: "T:d:2026-10" }]]);
+    await menu.onTap("owner", 5, 1, "d", "2026-10");
+    expect(tg.sent[1]!.text).toMatch(/^📋 אוקטובר 2026 · לפי בלוקים\n• סופר, מזון ופארם 1,250 ₪ · תקציב 1,000 ₪ 🔴 חריגה 250 ₪/);
   });
 
   it("before any budget, \"תקציב\" proposes the average of the closed months; ✏️ one, then ✓ saves all", async () => {
@@ -57,7 +66,7 @@ describe("budget menu", () => {
     expect(tg.sent.at(-1)!.text).toContain(`1. ${FOOD}: 1,200 ₪`);
     await menu.onTap("owner", 5, 2, "pa");
     expect(await budgetsFor(db, "2026-11")).toEqual([{ category: FOOD, subcategory: null, amount: 1200, fromMonth: "2026-11" }]);
-    expect(tg.sent.at(-1)!.text).toMatch(/^תקציב · אוקטובר 2026/); // then the report
+    expect(tg.sent.at(-1)!.text).toMatch(/^📊 תקציב · אוקטובר 2026/); // then the report
   });
 
   it("✗ on the proposal saves nothing, and an explicit month skips the proposal", async () => {
@@ -66,7 +75,7 @@ describe("budget menu", () => {
     await menu.onTap("owner", 5, 1, "px");
     expect(await budgetsFor(db, "2026-11")).toEqual([]);
     await menu.report(5, "2026-10");
-    expect(tg.sent.at(-1)!.text).toMatch(/^תקציב · אוקטובר 2026/);
+    expect(tg.sent.at(-1)!.text).toMatch(/^📊 תקציב · אוקטובר 2026/);
   });
 
   it("a budget is saved only after ✓, from the current month on", async () => {
