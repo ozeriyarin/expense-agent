@@ -37,7 +37,7 @@ Read it first in every session, update Status / Next / Decisions as they change,
 - One spec per milestone in `agent-os/specs/<date>-<slug>/`: `spec.md` (goal, scope, numbered acceptance criteria,
   design), `plan.md`, `tasks.md`. Build order and decisions come from the project note; do not re-decide them.
 - Order: spec -> code + tests -> `npm run typecheck` -> `npm test` -> eval report if prompts/models changed -> notes -> commit -> `/code-review` on the diff before push (solo repo, no reviewer agent).
-- Two evals: `npm run eval` (categorize) and `npm run eval:chat` (chat intents). A new or changed chat intent adds invented cases to `src/eval/chat-cases.ts` and runs `eval:chat` before the push (lesson 2026-12-08).
+- Two evals, rules in `agent-os/standards/evals.md`: `npm run eval` (categorize) and `npm run eval:chat` (the whole chat flow, five categories, `--repeat`, `--down anthropic`, reports in `evals/results/`). A new or changed chat intent, chat/guard prompt or ladder adds invented cases to `src/eval/chat-cases.ts` and runs `eval:chat -- run --repeat 3` before the push (lesson 2026-12-08).
 
 ## Commands
 
