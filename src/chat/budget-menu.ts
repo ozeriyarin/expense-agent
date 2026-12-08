@@ -5,6 +5,7 @@ import { HEBREW_MONTHS } from "../eval/truth.js";
 import { averageBudgets, compareMonth, compareYears, labelLine, lastClosedMonth, samePeriodLastYear } from "../insights/compare.js";
 import { answerLine, detailsReport, headlineReport, money, periodLine, yearDetails, yearReport } from "../insights/text.js";
 import { monthName } from "../month/reminder.js";
+import { monthRange } from "../insights/style.js";
 import type { Buttons, TelegramApi } from "../telegram/api.js";
 import { INCOME, SAVINGS, type Ledger, type Totals } from "./ledger.js";
 import { clearState, getState, setState } from "./store.js";
@@ -56,15 +57,16 @@ export function budgetMenu(deps: BudgetMenuDeps) {
   const { db, tg } = deps;
   const buttons: Buttons = [[{ text: "✓ שמור", data: "T:ok" }, { text: "✏️ סכום", data: "T:ed" }, { text: "✗ בטל", data: "T:x" }]];
   const what = (d: Draft) => `${d.category === SAVINGS ? "יעד חיסכון" : "תקציב"} ${d.subcategory ? `${d.category} / ${d.subcategory}` : d.category}`;
+  // A budget starts at the last closed month, so the next "תקציב" already compares against it (spec v7c R7).
+  const startMonth = () => lastClosedMonth(deps.ledger ?? new Map(), deps.today()) ?? deps.today().slice(0, 7);
   const draftText = (d: Draft) =>
-    `${what(d)}: ${money(d.amount)} לחודש, מ${monthName(deps.today().slice(0, 7))} והלאה${d.amount === 0 ? " (כלומר בלי תקציב)" : ""}.\nלשמור?`;
+    `${what(d)}: ${money(d.amount)} לחודש, מ${monthName(startMonth())} והלאה${d.amount === 0 ? " (כלומר בלי תקציב)" : ""}.\nלשמור?`;
 
   const short = (s: string) => (s.length > 14 ? `${s.slice(0, 13)}…` : s);
   const proposalText = (p: Proposal) => {
-    const range = p.months.length > 1 ? `${monthName(p.months[0]!)} עד ${monthName(p.months.at(-1)!)}` : monthName(p.months[0]!);
     const lines = p.budgets.map((b, i) => `${i + 1}. ${b.category === SAVINGS ? "יעד חיסכון" : b.category}: ${b.amount ? money(b.amount) : "בלי תקציב"}`);
-    return [`עוד אין תקציבים. הצעה לפי הממוצע של ${range}, מעוגל לעשרות:`, ...lines,
-      `✓ שומר את כולם מ${monthName(deps.today().slice(0, 7))} והלאה. ✏️ משנה אחד (0 = בלי תקציב).`].join("\n");
+    return [`עוד אין תקציבים. הצעה לפי הממוצע של ${monthRange(p.months[0]!, p.months.at(-1)!)}, מעוגל לעשרות:`, ...lines,
+      `✓ שומר את כולם מ${monthName(startMonth())} והלאה. ✏️ משנה אחד (0 = בלי תקציב).`].join("\n");
   };
   const proposalButtons = (p: Proposal): Buttons => {
     const rows: Buttons = [];
@@ -116,7 +118,7 @@ export function budgetMenu(deps: BudgetMenuDeps) {
       await tg.sendMessage(chatId, `${item.category}: כתוב את הסכום החודשי, למשל 3000 (0 = בלי תקציב)`);
       return;
     }
-    const fromMonth = current();
+    const fromMonth = startMonth();
     const kept = p.budgets.filter((x) => x.amount > 0);
     for (const x of kept) await setBudget(db, { category: x.category, subcategory: null, amount: x.amount, fromMonth, createdBy: `telegram:${user}` });
     await clearState(db, chatId, PROPOSAL);
@@ -206,7 +208,7 @@ export function budgetMenu(deps: BudgetMenuDeps) {
       if (a === "x") { await clearState(db, chatId, DRAFT); await tg.editMessage(chatId, msgId, "בוטל."); return; }
       if (a === "ed") { await setState(db, chatId, AWAIT, {}); await tg.sendMessage(chatId, "כתוב את הסכום החודשי, למשל 3000"); return; }
       if (a !== "ok") return;
-      await setBudget(db, { ...draft, fromMonth: deps.today().slice(0, 7), createdBy: `telegram:${user}` });
+      await setBudget(db, { ...draft, fromMonth: startMonth(), createdBy: `telegram:${user}` });
       await clearState(db, chatId, DRAFT);
       deps.log("budget.set", { category: draft.category, label: draft.subcategory !== null, user });
       await tg.editMessage(chatId, msgId, `נשמר ✓ ${what(draft)}: ${money(draft.amount)} לחודש.`);
