@@ -32,6 +32,7 @@ describe("number style (spec v7c R4)", () => {
     expect(periodName("2025-11-01", "2026-01-31")).toBe("נובמבר 2025–ינואר 2026");
     expect(periodName("2026-01-01", "2026-12-31")).toBe("2026");
     expect(periodName("2026-12-01", "2026-12-08")).toBe("1–8 בדצמבר 2026");
+    expect(periodName("2026-12-08", "2026-12-08")).toBe("8 בדצמבר 2026");
     expect(periodName("2026-11-15", "2026-12-08")).toBe("15.11.2026–8.12.2026");
   });
 });

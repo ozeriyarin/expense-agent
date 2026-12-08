@@ -105,6 +105,24 @@ describe("budget menu", () => {
     expect(events).toEqual(["budget.set"]);
   });
 
+  it("once a budget exists, a change starts at the current month, so a closed month keeps its budget", async () => {
+    const { db, tg, menu } = await setup();
+    await setBudget(db, { category: FOOD, subcategory: null, amount: 1000, fromMonth: "2026-10", createdBy: "owner" });
+    await menu.askSet(5, { category: FOOD, subcategory: null, amount: 1500 });
+    expect(tg.sent[0]!.text).toBe(`תקציב ${FOOD}: 1,500 ₪ לחודש, מנובמבר 2026 והלאה.\nלשמור?`);
+    await menu.onTap("owner", 5, 1, "ok");
+    expect(await budgetsFor(db, "2026-10")).toEqual([{ category: FOOD, subcategory: null, amount: 1000, fromMonth: "2026-10" }]);
+    expect(await budgetsFor(db, "2026-11")).toEqual([{ category: FOOD, subcategory: null, amount: 1500, fromMonth: "2026-11" }]);
+  });
+
+  it("✓ saves from the month the draft named, even if another budget was saved in between", async () => {
+    const { db, menu } = await setup();
+    await menu.askSet(5, { category: FOOD, subcategory: null, amount: 1000 }); // no budgets yet: from October
+    await setBudget(db, { category: SAVINGS, subcategory: null, amount: 500, fromMonth: "2026-10", createdBy: "owner" });
+    await menu.onTap("owner", 5, 1, "ok");
+    expect((await budgetsFor(db, "2026-10")).find((b) => b.category === FOOD)?.fromMonth).toBe("2026-10");
+  });
+
   it("✏️ then a number changes the amount; ✗ saves nothing", async () => {
     const { db, tg, menu } = await setup();
     await menu.askSet(5, { category: SAVINGS, subcategory: null, amount: 500 });

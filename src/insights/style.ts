@@ -57,6 +57,7 @@ export function periodName(from: string, to: string): string {
       ? `${HEBREW_MONTHS[Number(fm.slice(5)) - 1]}–${monthName(tm)}`
       : `${monthName(fm)}–${monthName(tm)}`;
   }
+  if (from === to) return `${Number(from.slice(8, 10))} ב${monthName(fm)}`;
   if (fm === tm) return `${Number(from.slice(8, 10))}–${Number(to.slice(8, 10))} ב${monthName(fm)}`;
   return `${short(from)}–${short(to)}`;
 }

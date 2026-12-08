@@ -26,6 +26,8 @@ Budgets saved today apply from the current month, so the reports of closed month
 - R6 **Same layout elsewhere.** The summary after ✓ on a month and "השוואה שנתית" use the headline style (R1, R4).
 - R7 **Budget start.** The proposal's ✓ and a budget set from the chat apply from the last closed month on, so the
   next "תקציב" already compares against them. The draft text says from which month.
+  Only the first budgets (none saved yet) start there; once any budget exists, a change starts at the current month,
+  so a closed, approved month keeps the budgets it was reported with (review 2026-12-08). ✓ saves the month the text named.
 
 ## Acceptance
 1. The headline report of a synthetic month fits in about 12 lines and matches a fixed expected text.

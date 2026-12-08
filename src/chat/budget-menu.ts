@@ -20,8 +20,9 @@ const NUMBER = /^\d+(?:\.\d{1,2})?$/;
 const PROPOSAL = "budget_proposal";
 const AWAIT_PROPOSAL = "await_proposal_amount";
 
-interface Draft { category: string; subcategory: string | null; amount: number }
-interface Proposal { months: string[]; budgets: Array<{ category: string; amount: number }> }
+// fromMonth is fixed when the text is shown, so ✓ saves the month the text named (states from before it have none).
+interface Draft { category: string; subcategory: string | null; amount: number; fromMonth?: string }
+interface Proposal { months: string[]; budgets: Array<{ category: string; amount: number }>; fromMonth?: string }
 
 export interface BudgetMenuDeps {
   db: Db;
@@ -57,16 +58,18 @@ export function budgetMenu(deps: BudgetMenuDeps) {
   const { db, tg } = deps;
   const buttons: Buttons = [[{ text: "✓ שמור", data: "T:ok" }, { text: "✏️ סכום", data: "T:ed" }, { text: "✗ בטל", data: "T:x" }]];
   const what = (d: Draft) => `${d.category === SAVINGS ? "יעד חיסכון" : "תקציב"} ${d.subcategory ? `${d.category} / ${d.subcategory}` : d.category}`;
-  // A budget starts at the last closed month, so the next "תקציב" already compares against it (spec v7c R7).
-  const startMonth = () => lastClosedMonth(deps.ledger ?? new Map(), deps.today()) ?? deps.today().slice(0, 7);
-  const draftText = (d: Draft) =>
-    `${what(d)}: ${money(d.amount)} לחודש, מ${monthName(startMonth())} והלאה${d.amount === 0 ? " (כלומר בלי תקציב)" : ""}.\nלשמור?`;
+  // The first budgets start at the last closed month, so the next "תקציב" already compares against them (spec v7c R7).
+  // Later changes start at the current month: a closed, approved month keeps the budgets it was reported with.
+  const startMonth = async () =>
+    (await hasBudgets(db)) ? deps.today().slice(0, 7) : lastClosedMonth(deps.ledger ?? new Map(), deps.today()) ?? deps.today().slice(0, 7);
+  const draftText = (d: Draft & { fromMonth: string }) =>
+    `${what(d)}: ${money(d.amount)} לחודש, מ${monthName(d.fromMonth)} והלאה${d.amount === 0 ? " (כלומר בלי תקציב)" : ""}.\nלשמור?`;
 
   const short = (s: string) => (s.length > 14 ? `${s.slice(0, 13)}…` : s);
-  const proposalText = (p: Proposal) => {
+  const proposalText = (p: Proposal & { fromMonth: string }) => {
     const lines = p.budgets.map((b, i) => `${i + 1}. ${b.category === SAVINGS ? "יעד חיסכון" : b.category}: ${b.amount ? money(b.amount) : "בלי תקציב"}`);
     return [`עוד אין תקציבים. הצעה לפי הממוצע של ${monthRange(p.months[0]!, p.months.at(-1)!)}, מעוגל לעשרות:`, ...lines,
-      `✓ שומר את כולם מ${monthName(startMonth())} והלאה. ✏️ משנה אחד (0 = בלי תקציב).`].join("\n");
+      `✓ שומר את כולם מ${monthName(p.fromMonth)} והלאה. ✏️ משנה אחד (0 = בלי תקציב).`].join("\n");
   };
   const proposalButtons = (p: Proposal): Buttons => {
     const rows: Buttons = [];
@@ -80,7 +83,7 @@ export function budgetMenu(deps: BudgetMenuDeps) {
     const ledger = deps.ledger ?? new Map();
     // Before the first budget, the bare "תקציב" proposes starting budgets from the average (spec v7 B6).
     if (month === null && !(await hasBudgets(db))) {
-      const p = averageBudgets(ledger, deps.today());
+      const p = { ...averageBudgets(ledger, deps.today()), fromMonth: await startMonth() };
       if (p.budgets.length) { await setState(db, chatId, PROPOSAL, p); await tg.sendMessage(chatId, proposalText(p), proposalButtons(p)); return; }
     }
     await sendReport(chatId, ledger, month);
@@ -118,7 +121,7 @@ export function budgetMenu(deps: BudgetMenuDeps) {
       await tg.sendMessage(chatId, `${item.category}: כתוב את הסכום החודשי, למשל 3000 (0 = בלי תקציב)`);
       return;
     }
-    const fromMonth = startMonth();
+    const fromMonth = p.fromMonth ?? (await startMonth());
     const kept = p.budgets.filter((x) => x.amount > 0);
     for (const x of kept) await setBudget(db, { category: x.category, subcategory: null, amount: x.amount, fromMonth, createdBy: `telegram:${user}` });
     await clearState(db, chatId, PROPOSAL);
@@ -166,7 +169,7 @@ export function budgetMenu(deps: BudgetMenuDeps) {
       if (it.amount === null || !Number.isFinite(it.amount) || it.amount < 0) { await tg.sendMessage(chatId, "לא הבנתי את הסכום. למשל \"תקציב סופר 3000\"."); return; }
       const sub = it.subcategory?.trim() || null;
       if (sub && !isKnownLabel(deps.taxonomy, it.category, sub)) { await tg.sendMessage(chatId, `לא מצאתי את השורה "${sub}" ב${it.category}.`); return; }
-      const draft: Draft = { category: it.category, subcategory: sub, amount: it.amount };
+      const draft = { category: it.category, subcategory: sub, amount: it.amount, fromMonth: await startMonth() };
       await setState(db, chatId, DRAFT, draft);
       await tg.sendMessage(chatId, draftText(draft), buttons);
     },
@@ -179,15 +182,16 @@ export function budgetMenu(deps: BudgetMenuDeps) {
         const p = await getState<Proposal>(db, chatId, PROPOSAL, WAIT_MINUTES);
         if (!p || !p.budgets[editing.index] || !NUMBER.test(text)) return false;
         p.budgets[editing.index]!.amount = Number(text);
-        await setState(db, chatId, PROPOSAL, p);
-        await tg.sendMessage(chatId, proposalText(p), proposalButtons(p));
+        const next = { ...p, fromMonth: p.fromMonth ?? (await startMonth()) };
+        await setState(db, chatId, PROPOSAL, next);
+        await tg.sendMessage(chatId, proposalText(next), proposalButtons(next));
         return true;
       }
       if (!(await getState(db, chatId, AWAIT, WAIT_MINUTES))) return false;
       await clearState(db, chatId, AWAIT);
       const draft = await getState<Draft>(db, chatId, DRAFT, WAIT_MINUTES);
       if (!draft || !NUMBER.test(text)) return false;
-      const next = { ...draft, amount: Number(text) };
+      const next = { ...draft, amount: Number(text), fromMonth: draft.fromMonth ?? (await startMonth()) };
       await setState(db, chatId, DRAFT, next);
       await tg.sendMessage(chatId, draftText(next), buttons);
       return true;
@@ -208,7 +212,8 @@ export function budgetMenu(deps: BudgetMenuDeps) {
       if (a === "x") { await clearState(db, chatId, DRAFT); await tg.editMessage(chatId, msgId, "בוטל."); return; }
       if (a === "ed") { await setState(db, chatId, AWAIT, {}); await tg.sendMessage(chatId, "כתוב את הסכום החודשי, למשל 3000"); return; }
       if (a !== "ok") return;
-      await setBudget(db, { ...draft, fromMonth: startMonth(), createdBy: `telegram:${user}` });
+      const fromMonth = draft.fromMonth ?? (await startMonth());
+      await setBudget(db, { category: draft.category, subcategory: draft.subcategory, amount: draft.amount, fromMonth, createdBy: `telegram:${user}` });
       await clearState(db, chatId, DRAFT);
       deps.log("budget.set", { category: draft.category, label: draft.subcategory !== null, user });
       await tg.editMessage(chatId, msgId, `נשמר ✓ ${what(draft)}: ${money(draft.amount)} לחודש.`);
