@@ -383,7 +383,12 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     else if (intent.intent === "correction") await onCorrection(chatId, user, intent);
     else if (["spending_query", "income_query", "balance_query", "savings_query"].includes(intent.intent)) await onQuery(chatId, intent);
     else if (intent.intent === "budget_set") await budget.askSet(chatId, intent);
-    else if (intent.intent === "budget_query") await budget.report(chatId, intent.from && ISO.test(intent.from) ? intent.from.slice(0, 7) : null);
+    else if (intent.intent === "budget_query") {
+      const ok = intent.from && intent.to && ISO.test(intent.from) && ISO.test(intent.to);
+      // Saved like a spending question, so "ובספטמבר?" right after keeps the budget topic.
+      if (ok) await setState(deps.db, chatId, "last_query", { intent: intent.intent, from: intent.from, to: intent.to, category: null, subcategory: null, merchantWords: null });
+      await budget.report(chatId, ok ? intent.from!.slice(0, 7) : null);
+    }
     else await deps.tg.sendMessage(chatId, HELP);
     log("chat.replied", { intent: intent.intent, replyMs: Date.now() - replyStarted, totalMs: Date.now() - started });
   }

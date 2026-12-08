@@ -392,6 +392,13 @@ describe("spending questions", () => {
     await say("ובאוקטובר?");
     expect(brain.users[1]).toContain(`previous question: {"intent":"spending_query","from":"2026-11-01","to":"2026-11-30","category":"${FUN}","subcategory":"בתי קפה","merchantWords":null}`);
   });
+
+  it("a budget question is a previous question too (eval 2026-12-08)", async () => {
+    const { brain, say } = await setup({ "איך עמדנו בתקציב באוקטובר?": { intent: "budget_query", from: "2026-10-01", to: "2026-10-31" } });
+    await say("איך עמדנו בתקציב באוקטובר?");
+    await say("ובספטמבר?");
+    expect(brain.users[1]).toContain(`previous question: {"intent":"budget_query","from":"2026-10-01","to":"2026-10-31"`);
+  });
 });
 
 describe("rules table", () => {
