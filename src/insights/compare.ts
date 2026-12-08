@@ -101,27 +101,40 @@ function topMoves(month: Totals | undefined, last: Totals | undefined, categorie
   return moves.sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 3);
 }
 
-/** Every comparison for one closed month, computed from the workbook ledger and the budgets in force then. */
-export function compareMonth(ledger: Ledger, budgets: readonly Budget[], month: string): MonthInsights {
+function monthContext(ledger: Ledger, month: string) {
   const before = [...ledger.keys()].filter((m) => m < month).sort();
   const lastMonth = before.at(-1) ?? null;
   const averageOver = before.slice(-3);
-  const t = ledger.get(month);
-  const last = lastMonth ? ledger.get(lastMonth) : undefined;
-  const prior = averageOver.map((m) => ledger.get(m));
   const lastYearMonth = ledger.has(yearBefore(month)) ? yearBefore(month) : null;
-  const yearAgo = lastYearMonth ? ledger.get(lastYearMonth) : undefined;
-  const budgetOf = (category: string, subcategory: string | null) =>
-    budgets.find((b) => b.category === category && b.subcategory === subcategory)?.amount ?? null;
+  return {
+    lastMonth, averageOver, lastYearMonth,
+    t: ledger.get(month), last: lastMonth ? ledger.get(lastMonth) : undefined,
+    prior: averageOver.map((m) => ledger.get(m)), yearAgo: lastYearMonth ? ledger.get(lastYearMonth) : undefined,
+  };
+}
+
+const budgetOf = (budgets: readonly Budget[], category: string, subcategory: string | null) =>
+  budgets.find((b) => b.category === category && b.subcategory === subcategory)?.amount ?? null;
+
+/** One label's line for a month, also when it has no budget of its own (the line under a label answer). */
+export function labelLine(ledger: Ledger, budgets: readonly Budget[], month: string, category: string, label: string): Line {
+  const c = monthContext(ledger, month);
+  return line(category, label, budgetOf(budgets, category, label), (x) => x?.[category]?.[label] ?? 0, c.t, c.last, c.prior, c.yearAgo);
+}
+
+/** Every comparison for one closed month, computed from the workbook ledger and the budgets in force then. */
+export function compareMonth(ledger: Ledger, budgets: readonly Budget[], month: string): MonthInsights {
+  const { lastMonth, averageOver, lastYearMonth, t, last, prior, yearAgo } = monthContext(ledger, month);
+  const own = (category: string, subcategory: string | null) => budgetOf(budgets, category, subcategory);
 
   const blocks = CATEGORIES.map((category) =>
-    line(category, null, budgetOf(category, null), (x) => sum(x?.[category]), t, last, prior, yearAgo));
+    line(category, null, own(category, null), (x) => sum(x?.[category]), t, last, prior, yearAgo));
 
   const labelKeys = budgets.filter((b) => b.subcategory !== null && kindOf(b.category) !== "income")
     .map((b) => [b.category, b.subcategory!] as const);
   const incomeLabels = new Set([t, last, ...prior].flatMap((x) => Object.keys(x?.[INCOME] ?? {})));
   const labels = [...labelKeys, ...[...incomeLabels].sort().map((l) => [INCOME, l] as const)].map(([category, label]) =>
-    line(category, label, budgetOf(category, label), (x) => x?.[category]?.[label] ?? 0, t, last, prior, yearAgo));
+    line(category, label, own(category, label), (x) => x?.[category]?.[label] ?? 0, t, last, prior, yearAgo));
 
   const expenseBlocks = CATEGORIES.filter((c) => kindOf(c) === "expense");
   return { month, lastMonth, averageOver, lastYearMonth, blocks, labels, moves: topMoves(t, last, expenseBlocks), incomeMoves: topMoves(t, last, [INCOME]) };

@@ -2,17 +2,14 @@ import { CATEGORIES, isKnownLabel, type Taxonomy } from "../categorize/taxonomy.
 import type { Db } from "../db/client.js";
 import { budgetsFor, hasBudgets, setBudget } from "../db/budgets.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
-import { averageBudgets, compareMonth, compareYears, lastClosedMonth, samePeriodLastYear } from "../insights/compare.js";
+import { averageBudgets, compareMonth, compareYears, labelLine, lastClosedMonth, samePeriodLastYear } from "../insights/compare.js";
 import { answerLine, fullReport, money, periodLine, yearReport } from "../insights/text.js";
 import { monthName } from "../month/reminder.js";
 import type { Buttons, TelegramApi } from "../telegram/api.js";
 import { INCOME, SAVINGS, type Ledger, type Totals } from "./ledger.js";
 import { clearState, getState, setState } from "./store.js";
 
-/**
- * "תקציב" in the chat (spec v7): the report for a closed month, and setting a budget with ✓ / ✏️ / ✗.
- * Callback data starts with "T:"; nothing is saved without ✓.
- */
+// "תקציב" in the chat (spec v7): reports, the starting proposal, setting a budget; taps "T:", nothing saved without ✓.
 
 const DRAFT = "budget_draft";
 const AWAIT = "await_budget_amount";
@@ -133,10 +130,7 @@ export function budgetMenu(deps: BudgetMenuDeps) {
       await tg.sendMessage(chatId, r ? yearReport(r) : `אין חודשים סגורים גם ב-${y} וגם ב-${y - 1} להשוואה.`);
     },
 
-    /**
-     * "\n" + one insight line under an answer, or "": for one closed month the budget / target / trend line (spec v7 B5b,
-     * with the same month last year); for a longer period the same period last year (B). `pick` reads the asked number.
-     */
+    /** "\n" + the line under an answer (spec v7 B5b, A, B): one closed month or the same period last year; else "". */
     async lineFor(from: string, to: string, category: string | null, subcategory: string | null, pick: (t: Totals) => number): Promise<string> {
       const month = from.slice(0, 7);
       const ledger = deps.ledger ?? new Map();
@@ -147,7 +141,7 @@ export function budgetMenu(deps: BudgetMenuDeps) {
       if (!category || month >= current() || !ledger.has(month)) return "";
       const i = compareMonth(ledger, await budgetsFor(db, month), month);
       const l = subcategory
-        ? i.labels.find((x) => x.category === category && x.subcategory === subcategory)
+        ? i.labels.find((x) => x.category === category && x.subcategory === subcategory) ?? labelLine(ledger, await budgetsFor(db, month), month, category, subcategory)
         : i.blocks.find((x) => x.category === category);
       const text = l ? answerLine(l) : null;
       return text ? `\n${text}` : "";

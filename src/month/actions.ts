@@ -60,16 +60,23 @@ export function monthActions(deps: MonthActionDeps) {
 
     /** ✓ on the review copy: back up, write the month, reload; returns the reply. */
     async approve(month: string): Promise<string> {
+      let reply: string;
       try {
-        const reply = await approveMonth(db, month, { books: deps.books, workbook: deps.workbook, backups: deps.backups }, deps.today());
+        reply = await approveMonth(db, month, { books: deps.books, workbook: deps.workbook, backups: deps.backups }, deps.today());
+      } catch (error) {
+        log("month.approve_failed", { month, message: error instanceof Error ? error.message : String(error) });
+        return isLocked(error) ? "הגיליון פתוח באקסל. סגור אותו ולחץ ✓ שוב." : "ההחלפה נכשלה, הפרטים בלוג.";
+      }
+      log("month.approved", { month });
+      // The month is written; a failed reload or summary must not turn that into "failed".
+      try {
         await deps.afterApprove?.();
-        log("month.approved", { month });
         // After the reload, so the month just written counts (spec v7 B5c).
         const summary = deps.ledger ? await summaryOnce(db, deps.ledger, month) : null;
         return summary ? `${reply}\n\n${summary}` : reply;
       } catch (error) {
-        log("month.approve_failed", { month, message: error instanceof Error ? error.message : String(error) });
-        return isLocked(error) ? "הגיליון פתוח באקסל. סגור אותו ולחץ ✓ שוב." : "ההחלפה נכשלה, הפרטים בלוג.";
+        log("month.reload_failed", { month, message: error instanceof Error ? error.message : String(error) });
+        return `${reply}\nהבוט יקרא את הגיליון מחדש בהודעה הבאה.`;
       }
     },
 

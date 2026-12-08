@@ -43,3 +43,22 @@ describe("month actions: the reminder (bug 2026-12-07)", () => {
     expect(await january.remind(111)).toBeNull();
   });
 });
+
+describe("month actions: ✓ after the sheet is written (review fix 2026-12-08)", () => {
+  it("a failed reload still answers that the month is closed", async () => {
+    const store = new MemoryStore();
+    await store.write("book 2026.xlsx", new Uint8Array([1]));
+    await store.write("review.xlsx", new Uint8Array([2]));
+    const logged: string[] = [];
+    const d = await deps({
+      exports: store, books: store, backups: store, log: (event: string) => { logged.push(event); },
+      afterApprove: async () => { throw new Error("reload down"); },
+    });
+    await d.db.execute("INSERT INTO month_runs (month, stage, review_path) VALUES ('2026-11', 'review', 'review.xlsx')");
+    const reply = await monthActions(d).approve("2026-11");
+    expect(reply).toContain("נסגר");
+    expect(reply).toContain("יקרא את הגיליון מחדש");
+    expect(logged).toEqual(expect.arrayContaining(["month.approved", "month.reload_failed"]));
+    expect(logged).not.toContain("month.approve_failed");
+  });
+});

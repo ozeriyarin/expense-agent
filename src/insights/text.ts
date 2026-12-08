@@ -38,15 +38,19 @@ function header(i: MonthInsights, title: string): string {
 /** The full report for "תקציב": every block with money or a budget, its label budgets, savings, income and the moves. */
 export function fullReport(i: MonthInsights): string {
   const out = [header(i, "תקציב"), "הוצאות:"];
-  for (const b of i.blocks.filter((x) => x.kind === "expense" && (x.actual !== 0 || x.budget !== null))) {
+  const labelsOf = (category: string) => i.labels.filter((x) => x.category === category && x.kind !== "income");
+  const shown = (b: Line) => b.actual !== 0 || b.budget !== null || labelsOf(b.category).length > 0;
+  const labelRows = (category: string) => labelsOf(category).forEach((l) => out.push(`  ↳ ${l.subcategory}: ${money(l.actual)}${budgetPart(l)}`));
+  for (const b of i.blocks.filter((x) => x.kind === "expense" && shown(x))) {
     const t = trend(b);
     out.push(`• ${b.category}: ${money(b.actual)}${budgetPart(b)}${t ? `\n  ${t}` : ""}`);
-    for (const l of i.labels.filter((x) => x.category === b.category && x.kind === "expense")) out.push(`  ↳ ${l.subcategory}: ${money(l.actual)}${budgetPart(l)}`);
+    labelRows(b.category);
   }
   const savings = i.blocks.find((x) => x.kind === "savings");
-  if (savings && (savings.actual !== 0 || savings.budget !== null)) {
+  if (savings && shown(savings)) {
     const t = trend(savings);
     out.push(`חסכונות: ${money(savings.actual)}${budgetPart(savings)}${t ? ` · ${t}` : ""}`);
+    labelRows(savings.category);
   }
   const income = i.blocks.find((x) => x.kind === "income");
   if (income && income.actual !== 0) {
@@ -93,11 +97,11 @@ export function yearReport(y: YearInsights): string {
 /** Sent once after ✓ on a month: blocks over budget, savings under target, income trend and the biggest moves. */
 export function approvalSummary(i: MonthInsights): string {
   const out = [header(i, "סיכום")];
-  const budgeted = i.blocks.filter((b) => b.kind === "expense" && b.budget !== null);
-  const over = [...budgeted, ...i.labels.filter((l) => l.kind === "expense")].filter((b) => (b.diff ?? 0) > 0);
+  const budgeted = [...i.blocks, ...i.labels].filter((b) => b.kind === "expense" && b.budget !== null);
+  const over = budgeted.filter((b) => (b.diff ?? 0) > 0);
   if (budgeted.length) out.push(over.length ? `חריגות: ${over.map((b) => `${b.subcategory ?? b.category} ${signed(b.diff!)} (${b.pct}%)`).join(", ")}` : "אין חריגות מהתקציב ✓");
-  const savings = i.blocks.find((x) => x.kind === "savings");
-  if (savings && savings.diff !== null && savings.diff < 0) out.push(`חסכונות: ${budgetStatus(savings)}`);
+  const short = [...i.blocks, ...i.labels].filter((b) => b.kind === "savings" && b.diff !== null && b.diff < 0);
+  if (short.length) out.push(`חסכונות: ${short.map((b) => `${b.subcategory ? `${b.subcategory}: ` : ""}${budgetStatus(b)}`).join(", ")}`);
   const income = i.blocks.find((x) => x.kind === "income");
   if (income && income.actual !== 0) out.push(`הכנסות: ${money(income.actual)}${trend(income) ? ` · ${trend(income)}` : ""}`);
   if (i.moves.length) out.push(`השינויים הגדולים: ${i.moves.map(moveText).join(", ")}`);

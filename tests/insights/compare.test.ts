@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { INCOME, SAVINGS, type Ledger } from "../../src/chat/ledger.js";
-import { closedMonths, compareMonth, lastClosedMonth } from "../../src/insights/compare.js";
+import { closedMonths, compareMonth, labelLine, lastClosedMonth } from "../../src/insights/compare.js";
 
 // Synthetic book: invented amounts only.
 const FOOD = "סופר, מזון ופארם";
@@ -61,5 +61,11 @@ describe("compareMonth", () => {
     expect(first.averageOver).toEqual([]);
     expect(first.blocks.find((b) => b.category === FOOD)).toMatchObject({ actual: 900, last: null, vsLast: null, average: null });
     expect(first.moves).toEqual([]);
+  });
+});
+
+describe("labelLine (review fix 2026-12-08)", () => {
+  it("a label with no budget still gets its trend line", () => {
+    expect(labelLine(ledger, budgets, "2026-10", FUN, "מסעדות")).toMatchObject({ actual: 450, budget: null, last: 200, vsLast: 250 });
   });
 });

@@ -67,3 +67,12 @@ describe("budget texts", () => {
     expect(approvalSummary(first)).not.toContain("חריגות");
   });
 });
+
+describe("savings labels (review fix 2026-12-08)", () => {
+  it("a savings label budget shows in the report and in the summary", () => {
+    const withLabel = [...budgets, { category: SAVINGS, subcategory: "חסכון", amount: 400, fromMonth: "2026-09" }];
+    const i = compareMonth(ledger, withLabel, "2026-10");
+    expect(fullReport(i)).toContain("↳ חסכון: 300 ₪ מתוך");
+    expect(approvalSummary(i)).toMatch(/חסכונות:.*חסכון/);
+  });
+});
