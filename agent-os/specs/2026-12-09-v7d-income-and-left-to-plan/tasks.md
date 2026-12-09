@@ -7,5 +7,5 @@ Code tasks are ticked when green; task 7 is done only after the owner's phone ch
 - [x] 3. Expected income: budget_set for income in the prompt and the draft, proposal line, headline income line (D1, D6) (2026-12-09: income block budget in compare.ts, "צפוי" badge 🟢/🔴, "הכנסה צפויה" draft and proposal line, an income label refused, prompt and help lines; eval cases in task 6; 314 tests)
 - [x] 4. Savings always in the proposal and the headline (D3) (2026-12-09: the proposal keeps "יעד חיסכון: בלי יעד" with ✏️ (saved only if set above 0); the headline shows "חסכונות: 0 ₪ 🟠"; 315 tests)
 - [x] 5. "נשאר לחלוקה" in the draft, after ✓, under the proposal and in the headline; the "תקציבים" command (D2, D4) (2026-12-09: the draft says "אחרי השמירה: …" with its own line replaced; the headline ends with it when the month has budgets; "תקציבים" is matched before the model, help line added; 318 tests)
-- [ ] 6. Invented chat eval cases, `eval:chat -- run --repeat 3`, /code-review
+- [x] 6. Invented chat eval cases, `eval:chat -- run --repeat 3`, /code-review (2026-12-09: 5 new cases, 39/39 x3, 0.0197 USD; review found 5 nits, all fixed in 37bfded: summary after ✓ gets the left line, income shows expected and average, "תקציבים" lists unknown blocks and takes "התקציבים?", one-line comments; 320 tests)
 - [ ] 7. Notes, push, redeploy, owner's phone check, Turso read-back
