@@ -3,7 +3,8 @@ import { unzipSync, zipSync, type Zippable } from "fflate";
 /** One cell change. Strings are written inline; formulas keep the cell's style and carry a cached value. */
 export type CellEdit =
   | { ref: string; kind: "text"; text: string }
-  | { ref: string; kind: "formula"; formula: string; cached: number };
+  | { ref: string; kind: "formula"; formula: string; cached: number }
+  | { ref: string; kind: "number"; value: number };
 
 const dec = new TextDecoder();
 const enc = new TextEncoder();
@@ -37,6 +38,7 @@ export function sheetPart(files: Record<string, Uint8Array>, sheetName: string):
 function buildCell(ref: string, attrs: string, edit: CellEdit): string {
   const kept = attrs.replace(/\s+t="[^"]*"/, "");
   if (edit.kind === "text") return `<c r="${ref}"${kept} t="inlineStr"><is><t xml:space="preserve">${xmlEscape(edit.text)}</t></is></c>`;
+  if (edit.kind === "number") return `<c r="${ref}"${kept}><v>${edit.value}</v></c>`;
   return `<c r="${ref}"${kept}><f>${xmlEscape(edit.formula)}</f><v>${edit.cached}</v></c>`;
 }
 
