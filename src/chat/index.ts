@@ -12,6 +12,7 @@ import { saveExtraLabel } from "../db/extra-labels.js";
 import { rulesMenu } from "./rules-menu.js";
 import { budgetCommand, budgetMenu, yearCommand } from "./budget-menu.js";
 import { detailCommand, detailMenu } from "./detail-menu.js";
+import { fromSlash, HELP_WORDS, helpText } from "./commands.js";
 import { labelRows, STALE_LABEL } from "./menus.js";
 import { monthName, previousMonth, saveUpload } from "../month/reminder.js";
 import { periodName, shekels, signedShekels } from "../insights/style.js";
@@ -59,18 +60,6 @@ export interface ChatDeps {
   log?: (event: string, data: Record<string, unknown>) => void;
 }
 
-export const HELP = [
-  "אפשר לכתוב לי:",
-  "• הוצאה או הכנסה במזומן, ביט או פייבוקס: \"קפה 18\", \"דלק 320 אתמול\", \"קיבלתי 200 בביט\"",
-  "• תיקון סכום של שורה שהוספת: \"הקפה זה 22\", או הכפתור ✏️ מתחת לשורה",
-  "• העברה לשורה אחרת בגיליון: \"ה-75 מאתמול זה מאפיה\"",
-  "• שאלה: \"כמה הוצאנו על מסעדות בנובמבר?\", \"כמה על מסעדות לאורך 2026?\"",
-  "• \"מה המאזן שלנו?\" (הכנסות פחות חסכונות והוצאות, כמו בגיליון), \"כמה הכנסנו בנובמבר?\", \"כמה חסכנו השנה?\"",
-  "• \"שאלות\" כדי לראות את השאלות הפתוחות שלי",
-  "• \"חוקים\" לרשימת החוקים (או \"חוקים זארה\" לחיפוש), ❌ מכבה חוק; \"חוק חדש\" כדי להוסיף",
-  "• \"תקציב\" להשוואה של החודש שנסגר (או \"תקציב אוקטובר\"); \"תקציב סופר 3000\", \"יעד חיסכון 2000\" או \"הכנסה צפויה 26000\" כדי לקבוע; \"תקציבים\" לרשימה וכמה נשאר לחלוקה",
-  "• \"השוואה שנתית\" (או \"השוואה 2026\") להשוואה מול השנה הקודמת",
-].join("\n");
 
 const money = (n: number) => `${n.toLocaleString("he-IL", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₪`;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -306,10 +295,14 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
   async function onMessage(m: TgMessage): Promise<void> {
     const user = m.from ? deps.allowed.get(m.from.id) : undefined;
     if (!user) { log("chat.ignored", { from: m.from?.id ?? null }); return; }
-    const text = (m.text ?? "").trim();
     const chatId = m.chat.id;
     if (m.document) { await onUpload(chatId, user, m.document); return; }
-    if (text === "/start" || text === "/help" || text === "עזרה") { await deps.tg.sendMessage(chatId, HELP); return; }
+    const year = deps.today().slice(0, 4);
+    const raw = (m.text ?? "").trim();
+    if (HELP_WORDS.test(raw)) { await deps.tg.sendMessage(chatId, helpText(year)); return; }
+    // "/" menu commands stand for their Hebrew words (spec v9 H2); "/detail" alone needs a name.
+    const text = fromSlash(raw, year);
+    if (text === null) { await deps.tg.sendMessage(chatId, "כתבו \"פירוט\" ואחריו שורה או בלוק, ואפשר גם חודש: \"פירוט מסעדות נובמבר\"."); return; }
     if (text === "שאלות" || text === "/questions") { await sendQuestions(chatId); return; }
     if (text === "חוק חדש" || text === "/newrule") { await rules.askPattern(chatId); return; }
     const rulesCmd = /^(?:חוקים|\/rules)(?:\s+(.+))?$/.exec(text);
@@ -425,7 +418,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
       if (ok) await setState(deps.db, chatId, "last_query", { intent: intent.intent, from: intent.from, to: intent.to, category: null, subcategory: null, merchantWords: null });
       await budget.report(chatId, ok ? intent.from!.slice(0, 7) : null);
     }
-    else await deps.tg.sendMessage(chatId, HELP);
+    else await deps.tg.sendMessage(chatId, helpText(deps.today().slice(0, 4)));
     log("chat.replied", { intent: intent.intent, replyMs: Date.now() - replyStarted, totalMs: Date.now() - started });
   }
 

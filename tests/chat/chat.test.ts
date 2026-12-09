@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createChat, israelToday } from "../../src/chat/index.js";
 import { detailCommand, parts } from "../../src/chat/detail-menu.js";
+import { commandGroups, fromSlash, menuCommands } from "../../src/chat/commands.js";
 import { rulesGuard, type Intent } from "../../src/chat/prompt.js";
 import { sheetTotals, type Ledger } from "../../src/chat/ledger.js";
 import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
@@ -92,6 +93,34 @@ describe("chat guards", () => {
     expect(brain.calls.sort()).toEqual(["chat", "guard"]);
     expect(tg.sent[0]!.text).toMatch(/לא משהו שאני יכול/);
     expect((await db.execute("SELECT COUNT(*) AS n FROM chat_pending")).rows[0]!["n"]).toBe(0);
+  });
+});
+
+describe("help and the / menu (spec v9 H1-H3)", () => {
+  it("every help example runs with no model call, every / command maps, and the help names the current year", async () => {
+    const commands = commandGroups("2026").flatMap((g) => g.commands);
+    for (const c of commands.filter((x) => x.example)) {
+      const { brain, tg, say } = await setup({});
+      await say(c.example!);
+      expect({ example: c.example, calls: brain.calls }).toEqual({ example: c.example, calls: [] });
+      expect(tg.sent.length).toBeGreaterThan(0);
+    }
+    for (const c of commands.filter((x) => x.slash && x.slash !== "detail" && x.slash !== "help")) {
+      const { brain, tg, say } = await setup({});
+      await say(`/${c.slash}`);
+      expect({ slash: c.slash, calls: brain.calls }).toEqual({ slash: c.slash, calls: [] });
+      expect(tg.sent.length).toBeGreaterThan(0);
+    }
+    expect(menuCommands("2026").map((m) => m.command)).toEqual(["detail", "budget", "budgets", "questions", "compare", "rules", "newrule", "help"]);
+    expect(menuCommands("2026").every((m) => /^[a-z]+$/.test(m.command) && m.description.length <= 256)).toBe(true);
+    const { tg, say } = await setup({});
+    for (const t of ["עזרה", "?", "מה אפשר", "/help", "/start", "/start@SomeBot"]) await say(t);
+    expect(new Set(tg.sent.map((s) => s.text)).size).toBe(1);
+    expect(tg.sent[0]!.text).toContain("לאורך 2026"); // setup's today is 2026-11-20
+    for (const g of commandGroups("2026")) expect(tg.sent[0]!.text).toContain(g.title);
+    await say("/detail");
+    expect(tg.sent.at(-1)!.text).toMatch(/^כתבו "פירוט"/);
+    expect(fromSlash("/budget@SomeBot אוקטובר", "2026")).toBe("תקציב אוקטובר");
   });
 });
 

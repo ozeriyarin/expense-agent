@@ -8,6 +8,7 @@
 //              WORKBOOK (this year's book in Apps/expense-agent/), BOOKS (every book, ';'-separated, default WORKBOOK)
 import { cachedBlock } from "../categorize/prompt.js";
 import { createChat, israelToday } from "../chat/index.js";
+import { menuCommands } from "../chat/commands.js";
 import { cloudTasks, GcsStore, metadataAuth, oidcVerifier, secretManager } from "../cloud/google.js";
 import { GraphStore, graphAuth } from "../cloud/graph.js";
 import { loadAliases } from "../db/aliases.js";
@@ -56,6 +57,8 @@ await workbooks.load();
 const { ledger, taxonomy } = workbooks;
 const examples = examplesFrom(await loadEvalSet(db));
 const core = await appCore(db);
+// The "/" menu from the same list as the help (spec v9 H2); a failure only loses the menu.
+await tg.setCommands(menuCommands(israelToday().slice(0, 4))).catch((e: unknown) => console.log("telegram.commands_failed", String(e)));
 
 const serviceUrl = need("SERVICE_URL");
 const invoker = need("TASKS_INVOKER");

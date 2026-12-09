@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import { cachedBlock } from "../categorize/prompt.js";
 import { createChat, israelToday } from "../chat/index.js";
+import { menuCommands } from "../chat/commands.js";
 import { openDb } from "../db/client.js";
 import { loadAliases } from "../db/aliases.js";
 import { loadExtraLabels } from "../db/extra-labels.js";
@@ -32,6 +33,7 @@ if (skipped.length) console.log(`no year in the file name, not used for past mon
 const examples = examplesFrom(await loadEvalSet(db));
 const core = await appCore(db);
 const tg = new BotApi(need("TELEGRAM_BOT_TOKEN"));
+await tg.setCommands(menuCommands(israelToday().slice(0, 4))).catch((e: unknown) => console.log("telegram.commands_failed", String(e)));
 // Two bots must never answer one chat (spec v6 D3): while the cloud webhook is set, this one starts only with --take-over.
 if (await tg.webhookUrl()) {
   if (!process.argv.includes("--take-over")) {

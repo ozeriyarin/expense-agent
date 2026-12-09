@@ -100,6 +100,11 @@ export class BotApi implements TelegramApi {
     return (await this.call<{ url?: string }>("getWebhookInfo", {})).url ?? "";
   }
 
+  /** Telegram's "/" menu (spec v9 H2); names are a-z, descriptions up to 256 characters. */
+  async setCommands(commands: Array<{ command: string; description: string }>): Promise<void> {
+    await this.call("setMyCommands", { commands });
+  }
+
   /** Back to polling (the PC bot); the cloud sets it again with its deploy step. */
   async deleteWebhook(): Promise<void> {
     await this.call("deleteWebhook", { drop_pending_updates: false });
