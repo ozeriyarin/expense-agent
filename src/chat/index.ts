@@ -51,6 +51,8 @@ export interface ChatDeps {
   exports?: Store;
   /** ▶ after the uploads: runs the month (import, questions, gate, review copy) and returns the reply text. */
   onRunMonth?: (month: string, chatId: number) => Promise<string>;
+  /** 📗 taps on next year's file: "make", "ok" or "no"; returns the text the tapped message becomes. */
+  onYear?: (op: string, year: number, chatId: number) => Promise<string>;
   log?: (event: string, data: Record<string, unknown>) => void;
 }
 
@@ -521,6 +523,12 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
       if (!deps.onRunMonth) { await deps.tg.editMessage(chatId, msgId, "הרצת חודש לא מחוברת בבוט הזה."); return; }
       await deps.tg.editMessage(chatId, msgId, `מריץ את ${monthName(String(a))}…`);
       await deps.tg.sendMessage(chatId, await deps.onRunMonth(String(a), chatId));
+      return;
+    }
+    if (op === "Y") {
+      // 📗 next year's file (spec v8 Y2, Y5): make → review copy as a file, ok → saved, no → nothing.
+      const reply = deps.onYear ? await deps.onYear(String(b), Number(a), chatId) : "יצירת שנה לא מחוברת בבוט הזה.";
+      await deps.tg.editMessage(chatId, msgId, reply);
       return;
     }
     if (op === "M") {

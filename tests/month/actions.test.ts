@@ -1,3 +1,4 @@
+import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
 import { openDb } from "../../src/db/client.js";
 import { monthActions, type MonthActionDeps } from "../../src/month/actions.js";
@@ -41,6 +42,49 @@ describe("month actions: the reminder (bug 2026-12-07)", () => {
     await d.db.execute("INSERT INTO month_runs (month, stage) VALUES ('2026-12', 'done')");
     const january = monthActions({ ...d, today: () => "2027-01-01" });
     expect(await january.remind(111)).toBeNull();
+  });
+});
+
+describe("month actions: next year's file (spec v8 Y2, Y5)", () => {
+  /** A synthetic year book: a December sheet with one invented row. */
+  function yearBook(): Uint8Array {
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, { "!ref": "A1:Z50", H15: { t: "s", v: "שכר דירה" }, J15: { t: "n", v: 100 } }, "דצמבר");
+    return new Uint8Array(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer);
+  }
+
+  it("December's ✓ offers 📗; make sends a review copy as a file; ok saves it once and reloads; never overwrites", async () => {
+    const store = new MemoryStore();
+    const tg = new FakeTelegram();
+    await store.write("book 2026.xlsx", yearBook());
+    await store.write("review.xlsx", yearBook());
+    let reloads = 0;
+    const d = await deps({ tg, exports: store, books: store, backups: store, today: () => "2027-01-03", afterApprove: () => { reloads++; } });
+    await d.db.execute("INSERT INTO month_runs (month, stage, review_path) VALUES ('2026-12', 'review', 'review.xlsx')");
+    const actions = monthActions(d);
+    expect(await actions.approve("2026-12", 5)).toContain("נסגר");
+    expect(tg.sent.at(-1)!.buttons!.flat().map((b) => b.data)).toEqual(["Y:2027:make"]);
+
+    expect(await actions.year("make", 2027, 5)).toContain("עותק לבדיקה");
+    expect(tg.documents.map((x) => x.name)).toEqual(["book 2027 לבדיקה.xlsx"]);
+    expect(await store.exists("book 2027.xlsx")).toBe(false); // nothing saved before ✓
+    expect(tg.sent.at(-1)!.buttons!.flat().map((b) => b.data)).toEqual(["Y:2027:ok", "Y:2027:no"]);
+
+    expect(await actions.year("ok", 2027, 5)).toContain("נשמר ✓");
+    expect(await store.exists("book 2027.xlsx")).toBe(true);
+    expect(reloads).toBe(2); // after December's ✓ and after the new file
+    expect(await actions.year("make", 2027, 5)).toContain("כבר קיים");
+    expect(await actions.year("ok", 2027, 5)).toContain("כבר קיים");
+  });
+
+  it("a run whose year file is missing offers 📗 instead of failing", async () => {
+    const store = new MemoryStore();
+    const tg = new FakeTelegram();
+    const d = await deps({ tg, exports: store, books: store, backups: store, today: () => "2027-02-01" });
+    await d.db.execute("INSERT INTO month_runs (month, stage) VALUES ('2027-01', 'gate')");
+    const reply = await monthActions(d).run("2027-01", 5);
+    expect(reply).toContain("אין עדיין קובץ ל-2027");
+    expect(tg.sent.at(-1)!.buttons!.flat().map((b) => b.data)).toEqual(["Y:2027:make"]);
   });
 });
 

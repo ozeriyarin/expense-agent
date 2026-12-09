@@ -8,7 +8,9 @@ import type { Store } from "../store/index.js";
 import type { TelegramApi } from "../telegram/api.js";
 import { approveMonth, runMonth } from "./index.js";
 import { telegramNotify } from "./notify.js";
-import { markReminded, reminderDue, reminderText } from "./reminder.js";
+import { markReminded, monthName, reminderDue, reminderText } from "./reminder.js";
+import { newYearBook } from "../export/new-year.js";
+import { bookFor } from "../store/workbooks.js";
 
 /**
  * ▶ run, ✓ approve and the reminder on the 1st, shared by the PC bot (called in place) and the cloud server (called
@@ -36,8 +38,39 @@ export interface MonthActionDeps {
 /** Excel on the PC (EBUSY/EPERM) and OneDrive (the Graph store maps 423 Locked to EBUSY) both mean "the file is open". */
 const isLocked = (error: unknown) => ["EBUSY", "EPERM"].includes(String((error as { code?: string }).code));
 
+/** The new year's review copy, next to it: "הוצאות והכנסות 2027 לבדיקה.xlsx". */
+export const yearReviewKey = (target: string) => target.replace(/(\.[^./]+)$/, " לבדיקה$1");
+
 export function monthActions(deps: MonthActionDeps) {
   const { db, log } = deps;
+
+  /** Offers 📗 once the year's file is missing (spec v8 Y5); silent when it exists. */
+  async function offerYear(year: number, chatId: number): Promise<void> {
+    if (await deps.books.exists(bookFor(deps.workbook, `${year}-01`))) return;
+    await deps.tg.sendMessage(chatId, `📗 אין עדיין קובץ ל-${year}. ליצור אותו מהקובץ של ${year - 1}?`, [[{ text: `📗 ליצור את ${year}`, data: `Y:${year}:make` }]]);
+  }
+
+  async function approveOnly(month: string): Promise<string> {
+    let reply: string;
+    try {
+      reply = await approveMonth(db, month, { books: deps.books, workbook: deps.workbook, backups: deps.backups }, deps.today());
+    } catch (error) {
+      log("month.approve_failed", { month, message: error instanceof Error ? error.message : String(error) });
+      return isLocked(error) ? "הגיליון פתוח באקסל. סגור אותו ולחץ ✓ שוב." : "ההחלפה נכשלה, הפרטים בלוג.";
+    }
+    log("month.approved", { month });
+    // The month is written; a failed reload or summary must not turn that into "failed".
+    try {
+      await deps.afterApprove?.();
+      // After the reload, so the month just written counts (spec v7 B5c).
+      const summary = deps.ledger ? await summaryOnce(db, deps.ledger, month) : null;
+      return summary ? `${reply}\n\n${summary}` : reply;
+    } catch (error) {
+      log("month.reload_failed", { month, message: error instanceof Error ? error.message : String(error) });
+      return `${reply}\nהבוט יקרא את הגיליון מחדש בהודעה הבאה.`;
+    }
+  }
+
   return {
     /** Runs or continues the month, talking to the chat that tapped ▶; returns the closing reply. */
     async run(month: string, chatId: number): Promise<string> {
@@ -49,6 +82,7 @@ export function monthActions(deps: MonthActionDeps) {
           notify: telegramNotify(db, deps.tg, chatId), log: (line) => log("month.run", { month, line }),
         });
         log("month.run_stage", { month, stage: result.stage });
+        if (result.stage === "book") { await offerYear(Number(month.slice(0, 4)), chatId); return `${monthName(month)}: אין עדיין קובץ ל-${month.slice(0, 4)}, שום דבר לא נכתב.`; }
         const failed = (result.checks ?? []).filter((c) => c.status === "fail").map((c) => `• ${c.title}`);
         if (result.stage === "gate") return ["בדיקת השלמות נכשלה:", ...failed].join("\n");
         return result.stage === "review" || result.stage === "questions" || result.stage === "slots" ? "הריצה עצרה, ההודעות למעלה." : result.message;
@@ -58,25 +92,43 @@ export function monthActions(deps: MonthActionDeps) {
       }
     },
 
-    /** ✓ on the review copy: back up, write the month, reload; returns the reply. */
-    async approve(month: string): Promise<string> {
-      let reply: string;
-      try {
-        reply = await approveMonth(db, month, { books: deps.books, workbook: deps.workbook, backups: deps.backups }, deps.today());
-      } catch (error) {
-        log("month.approve_failed", { month, message: error instanceof Error ? error.message : String(error) });
-        return isLocked(error) ? "הגיליון פתוח באקסל. סגור אותו ולחץ ✓ שוב." : "ההחלפה נכשלה, הפרטים בלוג.";
+    /** ✓ on the review copy: back up, write the month, reload; returns the reply. After December, offers the next year's file. */
+    async approve(month: string, chatId?: number): Promise<string> {
+      const reply = await approveOnly(month);
+      if (chatId !== undefined && month.endsWith("-12") && /נסגר/.test(reply)) {
+        await offerYear(Number(month.slice(0, 4)) + 1, chatId).catch((e: unknown) => log("year.offer_failed", { message: String(e) }));
       }
-      log("month.approved", { month });
-      // The month is written; a failed reload or summary must not turn that into "failed".
+      return reply;
+    },
+
+    /** 📗 taps: "make" builds the review copy of `year` from the year before and sends it; "ok" saves it. */
+    async year(op: string, year: number, chatId: number): Promise<string> {
+      const target = bookFor(deps.workbook, `${year}-01`);
+      const review = yearReviewKey(target);
       try {
-        await deps.afterApprove?.();
-        // After the reload, so the month just written counts (spec v7 B5c).
-        const summary = deps.ledger ? await summaryOnce(db, deps.ledger, month) : null;
-        return summary ? `${reply}\n\n${summary}` : reply;
+        if (await deps.books.exists(target)) return `📗 הקובץ של ${year} כבר קיים, לא נגעתי בו.`;
+        if (op === "make") {
+          const source = bookFor(deps.workbook, `${year - 1}-01`);
+          if (!(await deps.books.exists(source))) return `📗 אין קובץ של ${year - 1} להעתיק ממנו.`;
+          const bytes = newYearBook(await deps.books.read(source));
+          await deps.books.write(review, bytes);
+          await deps.tg.sendDocument(chatId, { name: review.split("/").at(-1)!, bytes }, `📗 ${year}: עותק לבדיקה`);
+          await deps.tg.sendMessage(chatId, `📗 קובץ ${year} מוכן לבדיקה: 12 חודשים בלי סכומים, שמות השורות מדצמבר ${year - 1}, "המאזן שלי" כמו שהוא.`,
+            [[{ text: "✓ לשמור", data: `Y:${year}:ok` }, { text: "✗ לא עכשיו", data: `Y:${year}:no` }]]);
+          log("year.review", { year });
+          return "📗 שלחתי עותק לבדיקה.";
+        }
+        if (op === "ok") {
+          if (!(await deps.books.exists(review))) return `📗 אין עותק לבדיקה של ${year}. לחץ שוב על "📗 ליצור".`;
+          await deps.books.copy(review, target);
+          log("year.created", { year });
+          await deps.afterApprove?.();
+          return `📗 קובץ ${year} נשמר ✓ (${target.split("/").at(-1)})`;
+        }
+        return `📗 לא נוצר. אפשר ליצור אחר כך מהכפתור.`;
       } catch (error) {
-        log("month.reload_failed", { month, message: error instanceof Error ? error.message : String(error) });
-        return `${reply}\nהבוט יקרא את הגיליון מחדש בהודעה הבאה.`;
+        log("year.failed", { year, op, message: error instanceof Error ? error.message : String(error) });
+        return isLocked(error) ? "הגיליון פתוח באקסל. סגור אותו ונסה שוב." : "יצירת הקובץ נכשלה, הפרטים בלוג.";
       }
     },
 

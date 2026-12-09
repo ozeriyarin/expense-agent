@@ -94,7 +94,7 @@ export const TG_MAX_TEXT = 4096;
 
 /** Month actions as tasks; a finished task answers 2xx even if its reply fails, since a retry re-runs the month. */
 export function taskRunners(
-  actions: { run: (month: string, chatId: number) => Promise<string>; approve: (month: string) => Promise<string>; remind: (owner: number | undefined) => Promise<unknown> },
+  actions: { run: (month: string, chatId: number) => Promise<string>; approve: (month: string, chatId?: number) => Promise<string>; remind: (owner: number | undefined) => Promise<unknown> },
   tg: TelegramApi,
   ownerChat: number | undefined,
   log: (event: string, data: Record<string, unknown>) => void = () => {},
@@ -106,7 +106,7 @@ export function taskRunners(
   };
   return {
     month: async ({ month, chatId }) => { await reply(chatId, await actions.run(month, chatId)); },
-    approve: async ({ month, chatId }) => { await reply(chatId, await actions.approve(month)); },
+    approve: async ({ month, chatId }) => { await reply(chatId, await actions.approve(month, chatId)); },
     remind: async () => { await actions.remind(ownerChat); },
   };
 }

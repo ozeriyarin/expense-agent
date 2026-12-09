@@ -49,7 +49,8 @@ const actions = monthActions({
   beforeRun: () => workbooks.refresh(),
 });
 const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger, refreshLedger: () => workbooks.refresh(), log,
-  onApproveMonth: (month) => actions.approve(month),
+  onApproveMonth: (month, chatId) => actions.approve(month, chatId),
+  onYear: (op, year, chatId) => actions.year(op, year, chatId),
   exports,
   // ▶ after the uploads: the same run as `npm run month`, talking to the chat that tapped.
   onRunMonth: (month, chatId) => actions.run(month, chatId),

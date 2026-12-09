@@ -70,6 +70,8 @@ const actions = monthActions({
 const chat = createChat({
   db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger,
   refreshLedger: () => workbooks.refresh(), exports, log, ...queuedMonthHooks((task) => queue.enqueue(task), log),
+  // 📗 next year's file: one read and one write, small enough to answer in the tap itself (spec v8 Y2).
+  onYear: (op, year, chatId) => actions.year(op, year, chatId),
 });
 
 const handler = createHandler({
