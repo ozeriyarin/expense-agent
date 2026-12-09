@@ -61,8 +61,7 @@ export function budgetMenu(deps: BudgetMenuDeps) {
   const what = (d: Draft) => d.category === INCOME ? "הכנסה צפויה"
     : `${d.category === SAVINGS ? "יעד חיסכון" : "תקציב"} ${d.subcategory ? `${d.category} / ${d.subcategory}` : d.category}`;
   const itemName = (category: string) => (category === INCOME ? "הכנסה צפויה" : category === SAVINGS ? "יעד חיסכון" : category);
-  // A line that never had a budget starts at the last closed month, so its report shows it at once (spec v7d D5).
-  // A change to a line that has one starts at the current month: a closed, approved month keeps its numbers.
+  // A new line starts at the last closed month; a change starts now, so approved months keep theirs (spec v7d D5).
   const startMonth = async (category: string, subcategory: string | null) =>
     (await hasBudgetFor(db, category, subcategory))
       ? deps.today().slice(0, 7)
@@ -129,7 +128,9 @@ export function budgetMenu(deps: BudgetMenuDeps) {
     const savings = budgets.filter((b) => b.category === SAVINGS);
     out.push(savings.length ? savings.map((b) => `🟠 יעד חיסכון${b.subcategory ? ` / ${b.subcategory}` : ""}: ${shekels(b.amount)} ${from(b)}`).join("\n") : "🟠 יעד חיסכון: לא נקבע");
     out.push("הוצאות:");
-    for (const category of CATEGORIES.filter((c) => c !== INCOME && c !== SAVINGS)) {
+    // Sheet order, then any block no longer in the sheet, so every amount in the sum below is listed.
+    const others = [...new Set(budgets.map((b) => b.category))].filter((c) => !CATEGORIES.includes(c)).sort();
+    for (const category of [...CATEGORIES.filter((c) => c !== INCOME && c !== SAVINGS), ...others]) {
       const block = budgets.find((b) => b.category === category && b.subcategory === null);
       const labels = budgets.filter((b) => b.category === category && b.subcategory !== null);
       if (block) out.push(`• ${category}: ${shekels(block.amount)} ${from(block)}`);

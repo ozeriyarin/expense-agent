@@ -56,8 +56,8 @@ describe("budget texts", () => {
   it("with an expected income, the headline's income line compares to it (spec v7d D6)", () => {
     const withIncome = (amount: number) =>
       headlineReport(compareMonth(ledger, [...budgets, { category: INCOME, subcategory: null, amount, fromMonth: "2026-09" }], "2026-10")).split("\n")[3];
-    expect(withIncome(9000)).toBe("הכנסות: 9,300 ₪ · צפוי 9,000 ₪ 🟢 מעל ב-300 ₪");
-    expect(withIncome(10000)).toBe("הכנסות: 9,300 ₪ · צפוי 10,000 ₪ 🔴 חסר 700 ₪");
+    expect(withIncome(9000)).toBe("הכנסות: 9,300 ₪ · צפוי 9,000 ₪ 🟢 מעל ב-300 ₪ · 0% מהממוצע");
+    expect(withIncome(10000)).toBe("הכנסות: 9,300 ₪ · צפוי 10,000 ₪ 🔴 חסר 700 ₪ · 0% מהממוצע");
     expect(budgetBadge(compareMonth(ledger, [{ category: INCOME, subcategory: null, amount: 9300, fromMonth: "2026-09" }], "2026-10").blocks.find((b) => b.category === INCOME)!)).toBe("🟢 בדיוק כצפוי");
   });
 

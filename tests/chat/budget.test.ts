@@ -200,4 +200,12 @@ describe("budget menu", () => {
       "💰 נשאר לחלוקה: 7,300 ₪",
     ].join("\n"));
   });
+
+  it("\"תקציבים\" also lists a block no longer in the sheet, so the sum matches the lines", async () => {
+    const { db, tg, menu } = await setup();
+    await setBudget(db, { category: "בלוק ישן", subcategory: null, amount: 300, fromMonth: "2026-10", createdBy: "owner" });
+    await menu.list(5);
+    expect(tg.sent[0]!.text).toContain("• בלוק ישן: 300 ₪ (מאוקטובר 2026)");
+    expect(tg.sent[0]!.text).toContain("הוצאות 300 ₪");
+  });
 });

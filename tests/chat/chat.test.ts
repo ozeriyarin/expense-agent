@@ -70,6 +70,14 @@ describe("chat guards", () => {
     expect(tg.sent[0]!.text).toMatch(/מספרי כרטיס/);
   });
 
+  it("\"תקציבים\", \"התקציבים?\" open the budget list with no model call (spec v7d D4)", async () => {
+    const { brain, tg, say } = await setup({});
+    await say("תקציבים");
+    await say("התקציבים?");
+    expect(brain.calls).toEqual([]);
+    expect(tg.sent.map((s) => s.text.slice(0, 14))).toEqual(["עוד אין תקציבים", "עוד אין תקציבים"].map((t) => t.slice(0, 14)));
+  });
+
   it("ignores anyone not on the allow-list", async () => {
     const { brain, tg, say } = await setup({});
     await say("קפה 18", STRANGER);

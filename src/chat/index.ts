@@ -303,7 +303,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     if (text === "חוק חדש" || text === "/newrule") { await rules.askPattern(chatId); return; }
     const rulesCmd = /^(?:חוקים|\/rules)(?:\s+(.+))?$/.exec(text);
     if (rulesCmd) { await rules.list(chatId, (rulesCmd[1] ?? "").trim()); return; }
-    if (text.trim() === "תקציבים") { await budget.list(chatId); return; }
+    if (/^ה?תקציבים[?!.]*$/.test(text.trim())) { await budget.list(chatId); return; }
     const budgetMonth = budgetCommand(text, deps.today());
     if (budgetMonth !== undefined) { await budget.report(chatId, budgetMonth); return; }
     const compareYear = yearCommand(text);

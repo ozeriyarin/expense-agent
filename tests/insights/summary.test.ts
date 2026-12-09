@@ -24,6 +24,7 @@ describe("summary after ✓", () => {
     const first = await summaryOnce(db, ledger, "2026-10");
     expect(first).toMatch(/^📊 סיכום · אוקטובר 2026/);
     expect(first).toContain(`• ${FOOD} 1,250 ₪ / 1,000 ₪ 🔴 חריגה 250 ₪`);
+    expect(first).toContain("כדי לראות כמה נשאר לחלוקה"); // the month has budgets, no expected income (spec v7d D2)
     expect(first).toMatch(/לפירוט לפי בלוקים: "תקציב אוקטובר"$/);
     expect(await summaryOnce(db, ledger, "2026-10")).toBeNull(); // a second approval sends nothing
   });

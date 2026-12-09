@@ -35,8 +35,7 @@ const averageName = (i: MonthInsights) =>
   i.averageOver.length === 0 ? "אין חודשים קודמים להשוואה"
     : `השוואה לממוצע ${monthRange(i.averageOver[0]!, i.averageOver.at(-1)!)}`;
 
-/** The headline for "תקציב" (spec v7c R1, R3): totals, what rose and fell most vs the average, budget status,
- * then the month's left to plan when budgets are given (spec v7d D2). */
+/** The "תקציב" headline (spec v7c R1, R3; v7d D2): totals, top moves vs the average, budgets, left to plan. */
 export function headlineReport(i: MonthInsights, title = "תקציב", plan?: Plan): string {
   const expenses = i.blocks.filter((b) => b.kind === "expense");
   const income = i.blocks.find((b) => b.kind === "income");
@@ -47,7 +46,8 @@ export function headlineReport(i: MonthInsights, title = "תקציב", plan?: Pl
   if (income && (inc !== 0 || income.budget !== null)) {
     // "הכנסות: 31,306 ₪ · צפוי 26,000 ₪ 🟢 מעל ב-5,306 ₪" when an expected income is set (spec v7d D6).
     const expected = budgetBadge(income);
-    out.push(`הכנסות: ${shekels(inc)}${expected ? ` · צפוי ${shekels(income.budget!)} ${expected}` : vsAverageBadge("income", inc, income.average)}`);
+    const vsAverage = vsAverageBadge("income", inc, income.average);
+    out.push(`הכנסות: ${shekels(inc)}${expected ? ` · צפוי ${shekels(income.budget!)} ${expected}${vsAverage ? ` ·${vsAverage}` : ""}` : vsAverage}`);
   }
   // Savings always show, 0 ₪ included (spec v7d D3).
   if (savings) {
@@ -159,6 +159,6 @@ export function yearDetails(y: YearInsights): string {
 }
 
 /** Sent once after ✓ on a month (spec v7c R6): the same headline as "תקציב", titled as the month's summary. */
-export function approvalSummary(i: MonthInsights): string {
-  return `${headlineReport(i, "סיכום")}\n\nלפירוט לפי בלוקים: "תקציב ${monthName(i.month).split(" ")[0]}"`;
+export function approvalSummary(i: MonthInsights, plan?: Plan): string {
+  return `${headlineReport(i, "סיכום", plan)}\n\nלפירוט לפי בלוקים: "תקציב ${monthName(i.month).split(" ")[0]}"`;
 }
