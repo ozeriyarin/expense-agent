@@ -18,6 +18,15 @@ export async function setState(db: Db, chatId: number, key: string, value: unkno
   });
 }
 
+/** Reads and deletes in one statement when the stored `id` matches, so a double tap or an older message never acts twice. */
+export async function takeState<T>(db: Db, chatId: number, key: string, id: string, maxMinutes: number): Promise<T | null> {
+  const r = await db.execute({
+    sql: "DELETE FROM chat_state WHERE chat_id = ? AND key = ? AND json_extract(value, '$.id') = ? AND updated_at >= datetime('now', ?) RETURNING value",
+    args: [String(chatId), key, id, `-${maxMinutes} minutes`],
+  });
+  return r.rows[0] ? (JSON.parse(String(r.rows[0]["value"])) as T) : null;
+}
+
 export async function clearState(db: Db, chatId: number, key: string): Promise<void> {
   await db.execute({ sql: "DELETE FROM chat_state WHERE chat_id = ? AND key = ?", args: [String(chatId), key] });
 }

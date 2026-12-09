@@ -21,7 +21,7 @@ import { balanceOf, INCOME, monthsBetween, periodTotals, SAVINGS, sum, type Ledg
 import { chatRequest, guardRequest, rulesGuard, type ChatContext, type Intent } from "./prompt.js";
 import {
   chatRowById, clearState, createPending, excludeChatRow, findCandidates, finishPending, getPending, getState, insertChatRow,
-  recentChatRows, setCategory, setState, spending, updateChatRow, updatePending,
+  recentChatRows, setCategory, setState, spending, takeState, updateChatRow, updatePending,
   type Candidate, type ChatRow, type ChatTxn,
 } from "./store.js";
 
@@ -69,7 +69,11 @@ export const HELP = [
 
 const money = (n: number) => `${n.toLocaleString("he-IL", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₪`;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const BLOCK_AMOUNT = /^(\D+?)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*₪?$/;
+const BLOCK_AMOUNT = /^(\D+?)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:₪|ש["״]ח|שקלים|שקל)?$/;
+/** The two answers to "expense or budget?"; income reads as money in or the expected income (spec v7d D7). */
+const kindWords = (category: string) => category === INCOME
+  ? { question: "הכנסה או הכנסה צפויה?", plain: "🧾 הכנסה", budget: "🎯 הכנסה צפויה", notBudget: "לא הכנסה צפויה" }
+  : { question: "הוצאה או תקציב?", plain: "🧾 הוצאה", budget: "🎯 תקציב", notBudget: "לא תקציב" };
 
 /** Israel's calendar date, whatever the server's time zone. */
 export function israelToday(now = new Date()): string {
@@ -356,11 +360,14 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     // A whole block's name and an amount ("דיור 7200") may be an expense or a budget: ask, no model call (spec v7d D7).
     const bare = BLOCK_AMOUNT.exec(text);
     if (bare && CATEGORIES.includes(bare[1]!.trim())) {
+      const category = bare[1]!.trim();
       const amount = Number(`${bare[2]!.replace(/,/g, "")}${bare[3] ?? ""}`);
-      await setState(deps.db, chatId, "await_kind", { text, category: bare[1]!.trim(), amount });
+      const id = Date.now().toString(36);
+      const words = kindWords(category);
+      await setState(deps.db, chatId, "await_kind", { id, text, category, amount });
       log("chat.kind_asked", { user });
-      await deps.tg.sendMessage(chatId, `${bare[1]!.trim()} ${money(amount)}: הוצאה או תקציב?`,
-        [[{ text: "🧾 הוצאה", data: "K:e" }, { text: "🎯 תקציב", data: "K:b" }]]);
+      await deps.tg.sendMessage(chatId, `${category} ${money(amount)}: ${words.question}`,
+        [[{ text: words.plain, data: `K:e:${id}` }, { text: words.budget, data: `K:b:${id}` }]]);
       return;
     }
     await parseAndReply(chatId, user, text);
@@ -430,14 +437,14 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     if (op === "R") { await rules.onTap(user, chatId, msgId, a, b, c); return; }
     if (op === "T") { await budget.onTap(user, chatId, msgId, a, b); return; }
     if (op === "K") {
-      const asked = await getState<{ text: string; category: string; amount: number }>(deps.db, chatId, "await_kind", AWAIT_AMOUNT_MINUTES);
-      if (!asked) { await deps.tg.editMessage(chatId, msgId, "פג הזמן. שלח את ההודעה שוב."); return; }
-      await clearState(deps.db, chatId, "await_kind");
+      const asked = await takeState<{ text: string; category: string; amount: number }>(deps.db, chatId, "await_kind", b ?? "", AWAIT_AMOUNT_MINUTES);
+      if (!asked) { await deps.tg.editMessage(chatId, msgId, "השאלה הזאת כבר לא פתוחה. שלח את ההודעה שוב."); return; }
+      const words = kindWords(asked.category);
       if (a === "b") {
-        await deps.tg.editMessage(chatId, msgId, `${asked.category} ${money(asked.amount)}: תקציב 🎯`);
+        await deps.tg.editMessage(chatId, msgId, `${asked.category} ${money(asked.amount)}: ${words.budget}`);
         await budget.askSet(chatId, { category: asked.category, subcategory: null, amount: asked.amount });
       } else {
-        await deps.tg.editMessage(chatId, msgId, `${asked.category} ${money(asked.amount)}: הוצאה 🧾`);
+        await deps.tg.editMessage(chatId, msgId, `${asked.category} ${money(asked.amount)}: ${words.notBudget} 🧾`);
         await parseAndReply(chatId, user, asked.text);
       }
       return;

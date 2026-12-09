@@ -97,17 +97,36 @@ describe("chat guards", () => {
 describe("expense or budget? (spec v7d D7)", () => {
   it("a bare block name and an amount asks first, with no model call; 🎯 opens the budget draft", async () => {
     const { brain, tg, say, tap } = await setup({});
+    const buttonsOf = (i: number) => tg.sent[i]!.buttons!.flat().map((b) => b.data);
     await say(`${SUPER} 900₪`);
     expect(brain.calls).toEqual([]);
     expect(tg.sent[0]!.text).toBe(`${SUPER} 900 ₪: הוצאה או תקציב?`);
-    expect(tg.sent[0]!.buttons!.flat().map((b) => b.data)).toEqual(["K:e", "K:b"]);
-    await tap("K:b");
+    const [, budgetTap] = buttonsOf(0);
+    expect(budgetTap).toMatch(/^K:b:\w+$/);
+    await tap(budgetTap!);
     expect(brain.calls).toEqual([]);
     expect(tg.sent.at(-1)!.text).toMatch(new RegExp(`^תקציב ${SUPER}: 900 ₪ לחודש`));
-    await tap("K:b"); // a second tap: the question is gone
-    expect(tg.edits.at(-1)!.text).toBe("פג הזמן. שלח את ההודעה שוב.");
-    await say(`${SUPER} 7,200.50 ₪`);
-    expect(tg.sent.at(-1)!.text).toBe(`${SUPER} 7,200.5 ₪: הוצאה או תקציב?`);
+    await tap(budgetTap!); // a second tap: the question is gone
+    expect(tg.edits.at(-1)!.text).toBe("השאלה הזאת כבר לא פתוחה. שלח את ההודעה שוב.");
+    for (const text of [`${SUPER} 7,200.50 ₪`, `${SUPER} 7200 ש"ח`, `${SUPER} 7200 שקל`]) {
+      await say(text);
+      expect(tg.sent.at(-1)!.text).toMatch(/^.+ 7,200(\.5)? ₪: הוצאה או תקציב\?$/);
+    }
+  });
+
+  it("an older question's button never acts on a newer one; income asks about the expected income", async () => {
+    const { tg, say, tap } = await setup({});
+    await say(`${SUPER} 900`);
+    const old = tg.sent.at(-1)!.buttons!.flat()[1]!.data;
+    await new Promise((r) => setTimeout(r, 2)); // a new question id
+    await say(`הכנסות 20000`);
+    expect(tg.sent.at(-1)!.text).toBe("הכנסות 20,000 ₪: הכנסה או הכנסה צפויה?");
+    expect(tg.sent.at(-1)!.buttons!.flat().map((b) => b.text)).toEqual(["🧾 הכנסה", "🎯 הכנסה צפויה"]);
+    const newer = tg.sent.at(-1)!.buttons!.flat()[1]!.data;
+    await tap(old);
+    expect(tg.edits.at(-1)!.text).toBe("השאלה הזאת כבר לא פתוחה. שלח את ההודעה שוב.");
+    await tap(newer);
+    expect(tg.edits.at(-1)!.text).toBe("הכנסות 20,000 ₪: 🎯 הכנסה צפויה");
   });
 
   it("🧾 reads the same message as an expense; a store name never asks", async () => {
@@ -116,7 +135,8 @@ describe("expense or budget? (spec v7d D7)", () => {
       "קפה 18": { intent: "add_row", amount: 18, direction: "out", description: "קפה", method: "cash", category: FUN, subcategory: "בתי קפה", date: "2026-11-20" },
     });
     await say(`${FUN} 120`);
-    await tap("K:e");
+    await tap(tg.sent.at(-1)!.buttons!.flat()[0]!.data);
+    expect(tg.edits.at(-1)!.text).toBe(`${FUN} 120 ₪: לא תקציב 🧾`);
     expect(brain.calls.filter((c) => c === "chat")).toHaveLength(1);
     expect(tg.sent.at(-1)!.buttons![0]!.map((b) => b.data)).toEqual(["c:1", "e:1", "x:1"]);
     await say("קפה 18");
