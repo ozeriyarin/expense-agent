@@ -266,6 +266,9 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   const { db } = deps;
   const run = await getRun(db, month);
   if (run?.stage === "done") return { stage: "done", message: `${monthName(month)} is already closed.` };
+  // The month's year file first, so a missing one costs no import and no model call (spec v8 Y5).
+  const workbook = bookFor(deps.workbook, month);
+  if (!(await deps.books.exists(workbook))) return { stage: "book", message: `No workbook for ${month.slice(0, 4)} yet (${workbook}); nothing was written.` };
 
   // 1. Import every export; overlaps and re-imports count once.
   const files: ExportFile[] = [];
@@ -308,8 +311,6 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   }
 
   // 5. Plan the sheet and run the gate on the month's rows and the files that hold them.
-  const workbook = bookFor(deps.workbook, month);
-  if (!(await deps.books.exists(workbook))) return { stage: "book", message: `No workbook for ${month.slice(0, 4)} yet (${workbook}); nothing was written.` };
   const book = Buffer.from(await deps.books.read(workbook));
   const wb = XLSX.read(book, { type: "buffer", cellFormula: true });
   const sheetName = sheetNameOf(month);

@@ -116,11 +116,12 @@ describe("monthly flow (spec v5-month)", () => {
   it("writes into the month's year file whatever year the configured name has, and stops when that file is missing (spec v8 Y1)", async () => {
     const { db, deps, workbookPath } = await setup();
     const original = readFileSync(workbookPath);
+    const missing = await runMonth("2026-10", { ...deps, workbook: "other 2026.xlsx" });
+    expect(missing).toMatchObject({ stage: "book", message: expect.stringContaining("other 2026.xlsx") });
+    expect((await db.execute("SELECT COUNT(*) AS n FROM transactions")).rows[0]!["n"]).toBe(0); // checked before the import
     await runMonth("2026-10", deps);
     const [q] = await listOpenQuestions(db);
     await answerQuestion(db, q!.id, q!.options[0]!);
-    const missing = await runMonth("2026-10", { ...deps, workbook: "other 2026.xlsx" });
-    expect(missing).toMatchObject({ stage: "book", message: expect.stringContaining("other 2026.xlsx") });
     // A name of another year still finds "book 2026.xlsx" for a 2026 month.
     expect((await runMonth("2026-10", { ...deps, workbook: "book 2031.xlsx" })).stage).toBe("gate");
     expect(readFileSync(workbookPath).equals(original)).toBe(true);

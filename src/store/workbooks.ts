@@ -47,7 +47,8 @@ export class WorkbookCache {
     const year = Number((y?.today() ?? "").slice(0, 4));
     const derived = y && year ? [year - 1, year].map((n) => ({ store: y.store, key: bookFor(y.key, `${n}-01`) })) : [];
     const all = [...this.o.books, ...derived];
-    return all.filter((b, i) => all.findIndex((c) => c.store === b.store && c.key === b.key) === i);
+    // Same file through two store objects (the PC bot opens one per path) counts once.
+    return all.filter((b, i) => all.findIndex((c) => c.store.where(c.key) === b.store.where(b.key)) === i);
   }
 
   /** Reads every book that exists and rebuilds labels and months; a missing one is skipped, never fatal. */
