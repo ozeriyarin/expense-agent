@@ -8,6 +8,9 @@ export type Totals = Record<string, Record<string, number>>;
 /** "YYYY-MM" -> that month's totals as the owner's workbook has them. Only filled months are present. */
 export type Ledger = Map<string, Totals>;
 
+/** category -> label -> the separate amounts in the label's cell ("=120+45+300" gives [120, 45, 300]). */
+export type Terms = Record<string, Record<string, number[]>>;
+
 export const INCOME = "הכנסות";
 export const SAVINGS = "השקעות וחסכונות";
 
@@ -17,6 +20,28 @@ const round = (n: number) => Math.round(n * 100) / 100;
  * One month sheet's totals, read from the item cells, never from the sheet's summary formulas: their cached values
  * can be stale after the agent writes a cell (the November balance cell was, on 2026-12-03).
  */
+/** A cell's separate amounts: the terms of a plain "a+b-c" formula, else its one value (spec v9 P4). */
+export function cellTerms(value: number, formula: string | undefined): number[] {
+  const f = (formula ?? "").replace(/^=/, "").replace(/\s+/g, "");
+  if (!/^[-+]?\d+(\.\d+)?([-+]\d+(\.\d+)?)*$/.test(f)) return [round(value)];
+  return (f.match(/[-+]?\d+(\.\d+)?/g) ?? []).map(Number).filter((n) => n !== 0).map(round);
+}
+
+/** One month sheet's amounts per label, by the item cells' formulas; cells with no money are left out. */
+export function sheetTerms(sheet: Record<string, { v?: unknown; f?: string } | unknown>, aliases: Aliases = new Map()): Terms {
+  const out: Terms = {};
+  for (const block of BLOCKS) {
+    for (let row = block.first; row <= block.last; row += 1) {
+      const cell = sheet[`${block.valueCol}${row}`] as { v?: unknown; f?: string } | undefined;
+      if (typeof cell?.v !== "number" || cell.v === 0) continue;
+      const raw = String((sheet[`${block.labelCol}${row}`] as { v?: unknown } | undefined)?.v ?? "").trim() || "ללא שם";
+      const label = FREE.test(raw) ? "ללא שם" : aliasLabel(aliases, block.category, raw);
+      ((out[block.category] ??= {})[label] ??= []).push(...cellTerms(cell.v, cell.f));
+    }
+  }
+  return out;
+}
+
 export function sheetTotals(sheet: SheetSnapshot, aliases: Aliases = new Map()): Totals | null {
   const totals: Totals = {};
   let filled = false;

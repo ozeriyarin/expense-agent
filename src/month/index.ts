@@ -63,7 +63,7 @@ export function monthOf(t: { date: string; kind: string; billingDate: string | n
   return new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 7);
 }
 
-const MONTH_SQL = `CASE WHEN kind = 'installment' AND billing_date IS NOT NULL
+export const MONTH_SQL = `CASE WHEN kind = 'installment' AND billing_date IS NOT NULL
   THEN strftime('%Y-%m', billing_date, 'start of month', '-1 month') ELSE substr(date, 1, 7) END`;
 
 export interface MonthRow extends DedupedTransaction {

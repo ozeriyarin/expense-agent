@@ -1,6 +1,6 @@
 import * as XLSX from "xlsx";
 import { taxonomyFromSheets, type Aliases, type Taxonomy } from "../categorize/taxonomy.js";
-import { sheetTotals, type Ledger } from "../chat/ledger.js";
+import { sheetTerms, sheetTotals, type Ledger, type Terms } from "../chat/ledger.js";
 import { mergeExtraLabels, type ExtraLabel } from "../db/extra-labels.js";
 import { HEBREW_MONTHS, snapshotOf } from "../eval/truth.js";
 import type { Store } from "./index.js";
@@ -27,6 +27,8 @@ export const parseBook = (bytes: Uint8Array) => XLSX.read(bytes, { type: "buffer
 export class WorkbookCache {
   readonly ledger: Ledger = new Map();
   readonly taxonomy: Taxonomy = {};
+  /** "YYYY-MM" -> each label's separate amounts in the sheet, for "פירוט" when the rows have no names (spec v9 P4). */
+  readonly terms: Map<string, Terms> = new Map();
   /** Books with no year in the name: used for labels, not for past months. */
   skipped: string[] = [];
   private tags: (string | null)[] = [];
@@ -63,6 +65,7 @@ export class WorkbookCache {
     if (missing.length) this.o.log?.("workbooks.missing", { keys: missing });
     const books = await Promise.all(list.filter((_, i) => tags[i] !== null).map(async (b) => ({ key: b.key, wb: parseBook(await b.store.read(b.key)) })));
     const ledger: Ledger = new Map();
+    const terms = new Map<string, Terms>();
     const skipped: string[] = [];
     for (const { key, wb } of books) {
       const year = yearOf(key);
@@ -70,6 +73,7 @@ export class WorkbookCache {
       HEBREW_MONTHS.forEach((name, i) => {
         const t = wb.Sheets[name] ? sheetTotals(snapshotOf(wb.Sheets[name]), aliases) : null;
         if (t) ledger.set(`${year}-${String(i + 1).padStart(2, "0")}`, t);
+        if (t) terms.set(`${year}-${String(i + 1).padStart(2, "0")}`, sheetTerms(wb.Sheets[name]!, aliases));
       });
     }
     const sheets = books.flatMap(({ wb }) => HEBREW_MONTHS.flatMap((m) => (wb.Sheets[m] ? [snapshotOf(wb.Sheets[m])] : [])));
@@ -77,6 +81,8 @@ export class WorkbookCache {
     // Swap in place only after everything parsed, so a failed read leaves the old state whole.
     this.ledger.clear();
     for (const [k, v] of ledger) this.ledger.set(k, v);
+    this.terms.clear();
+    for (const [k, v] of terms) this.terms.set(k, v);
     // Buttons carry a label's position: a gone label is blanked in place (menus skip it), new ones are appended.
     for (const [category, list] of Object.entries(this.taxonomy)) {
       const now = new Set(taxonomy[category] ?? []);
