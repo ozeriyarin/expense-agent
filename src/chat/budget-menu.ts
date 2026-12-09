@@ -73,7 +73,7 @@ export function budgetMenu(deps: BudgetMenuDeps) {
 
   const short = (s: string) => (s.length > 14 ? `${s.slice(0, 13)}…` : s);
   const proposalText = (p: Proposal & { fromMonth: string }) => {
-    const lines = p.budgets.map((b, i) => `${i + 1}. ${itemName(b.category)}: ${b.amount ? money(b.amount) : "בלי תקציב"}`);
+    const lines = p.budgets.map((b, i) => `${i + 1}. ${itemName(b.category)}: ${b.amount ? money(b.amount) : b.category === SAVINGS ? "בלי יעד" : "בלי תקציב"}`);
     return [`עוד אין תקציבים. הצעה לפי הממוצע של ${monthRange(p.months[0]!, p.months.at(-1)!)}, מעוגל לעשרות:`, ...lines,
       `✓ שומר את כולם מ${monthName(p.fromMonth)} והלאה. ✏️ משנה אחד (0 = בלי תקציב).`].join("\n");
   };

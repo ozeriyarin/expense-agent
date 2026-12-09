@@ -47,7 +47,8 @@ export function headlineReport(i: MonthInsights, title = "תקציב"): string {
     const expected = budgetBadge(income);
     out.push(`הכנסות: ${shekels(inc)}${expected ? ` · צפוי ${shekels(income.budget!)} ${expected}` : vsAverageBadge("income", inc, income.average)}`);
   }
-  if (savings && (saved !== 0 || savings.budget !== null)) {
+  // Savings always show, 0 ₪ included (spec v7d D3).
+  if (savings) {
     const target = budgetBadge(savings);
     out.push(`חסכונות: ${shekels(saved)} ${target ? `· יעד ${shekels(savings.budget!)} ${target}` : "🟠"}`);
   }

@@ -43,6 +43,11 @@ describe("budget texts", () => {
     ].join("\n"));
   });
 
+  it("savings show in the headline at 0 ₪ with no target (spec v7d D3)", () => {
+    const none: Ledger = new Map([...ledger].map(([m, t]) => [m, { ...t, [SAVINGS]: {} }]));
+    expect(headlineReport(compareMonth(none, [], "2026-10")).split("\n")).toContain("חסכונות: 0 ₪ 🟠");
+  });
+
   it("with an expected income, the headline's income line compares to it (spec v7d D6)", () => {
     const withIncome = (amount: number) =>
       headlineReport(compareMonth(ledger, [...budgets, { category: INCOME, subcategory: null, amount, fromMonth: "2026-09" }], "2026-10")).split("\n")[3];

@@ -65,7 +65,8 @@ export function averageBudgets(ledger: Ledger, today: string): { months: string[
   const months = closedMonths(ledger, today).slice(-3);
   const budgets = months.length === 0 ? [] : CATEGORIES
     .map((category) => ({ category, amount: Math.round(months.reduce((s, m) => s + sum(ledger.get(m)?.[category]), 0) / months.length / 10) * 10 }))
-    .filter((b) => b.amount > 0);
+    // The savings target stays even at 0, so it can be set with ✏️ (spec v7d D3).
+    .filter((b) => b.amount > 0 || b.category === SAVINGS);
   return { months, budgets };
 }
 

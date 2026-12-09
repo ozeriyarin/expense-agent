@@ -70,13 +70,16 @@ describe("budget menu", () => {
     expect(tg.sent[0]!.text).toBe([
       "עוד אין תקציבים. הצעה לפי הממוצע של ספטמבר–אוקטובר 2026, מעוגל לעשרות:",
       "1. הכנסה צפויה: 9,150 ₪", // the expected income, from the same average (spec v7d D1)
-      `2. ${FOOD}: 1,380 ₪`, // (1500 + 1250) / 2 = 1375, to tens
+      "2. יעד חיסכון: בלי יעד", // no savings in these months, still offered (spec v7d D3)
+      `3. ${FOOD}: 1,380 ₪`, // (1500 + 1250) / 2 = 1375, to tens
       "✓ שומר את כולם מאוקטובר 2026 והלאה. ✏️ משנה אחד (0 = בלי תקציב).", // the last closed month (spec v7c R7)
     ].join("\n"));
-    expect(tg.sent[0]!.buttons!.flat().map((b) => [b.text, b.data])).toEqual([["✏️ הכנסה צפויה", "T:pe:0"], [`✏️ ${FOOD.slice(0, 13)}…`, "T:pe:1"], ["✓ שמור הכול", "T:pa"], ["✗ בטל", "T:px"]]);
-    await menu.onTap("owner", 5, 1, "pe", "1");
+    expect(tg.sent[0]!.buttons!.flat().map((b) => [b.text, b.data])).toEqual([
+      ["✏️ הכנסה צפויה", "T:pe:0"], ["✏️ יעד חיסכון", "T:pe:1"], [`✏️ ${FOOD.slice(0, 13)}…`, "T:pe:2"], ["✓ שמור הכול", "T:pa"], ["✗ בטל", "T:px"],
+    ]);
+    await menu.onTap("owner", 5, 1, "pe", "2");
     expect(await menu.onText(5, "1200")).toBe(true);
-    expect(tg.sent.at(-1)!.text).toContain(`2. ${FOOD}: 1,200 ₪`);
+    expect(tg.sent.at(-1)!.text).toContain(`3. ${FOOD}: 1,200 ₪`);
     await menu.onTap("owner", 5, 2, "pa");
     expect(await budgetsFor(db, "2026-10")).toEqual([
       { category: INCOME, subcategory: null, amount: 9150, fromMonth: "2026-10" },
