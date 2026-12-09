@@ -94,6 +94,34 @@ describe("chat guards", () => {
   });
 });
 
+describe("expense or budget? (spec v7d D7)", () => {
+  it("a bare block name and an amount asks first, with no model call; 🎯 opens the budget draft", async () => {
+    const { brain, tg, say, tap } = await setup({});
+    await say(`${SUPER} 900₪`);
+    expect(brain.calls).toEqual([]);
+    expect(tg.sent[0]!.text).toBe(`${SUPER} 900 ₪: הוצאה או תקציב?`);
+    expect(tg.sent[0]!.buttons!.flat().map((b) => b.data)).toEqual(["K:e", "K:b"]);
+    await tap("K:b");
+    expect(brain.calls).toEqual([]);
+    expect(tg.sent.at(-1)!.text).toMatch(new RegExp(`^תקציב ${SUPER}: 900 ₪ לחודש`));
+    await tap("K:b"); // a second tap: the question is gone
+    expect(tg.edits.at(-1)!.text).toBe("פג הזמן. שלח את ההודעה שוב.");
+  });
+
+  it("🧾 reads the same message as an expense; a store name never asks", async () => {
+    const { brain, tg, say, tap } = await setup({
+      [`${FUN} 120`]: { intent: "add_row", amount: 120, direction: "out", description: FUN, method: "cash", category: FUN, subcategory: "בתי קפה", date: "2026-11-20" },
+      "קפה 18": { intent: "add_row", amount: 18, direction: "out", description: "קפה", method: "cash", category: FUN, subcategory: "בתי קפה", date: "2026-11-20" },
+    });
+    await say(`${FUN} 120`);
+    await tap("K:e");
+    expect(brain.calls.filter((c) => c === "chat")).toHaveLength(1);
+    expect(tg.sent.at(-1)!.buttons![0]!.map((b) => b.data)).toEqual(["c:1", "e:1", "x:1"]);
+    await say("קפה 18");
+    expect(tg.sent.at(-1)!.text).not.toMatch(/הוצאה או תקציב/);
+  });
+});
+
 describe("add a row", () => {
   it("asks to confirm and writes only on the tap, money in as negative", async () => {
     const { db, tg, say, tap } = await setup({

@@ -28,6 +28,11 @@ report never shows it.
 - D6 **Income in the reports.** The headline's income line adds the expected amount: "הכנסות: 31,306 ₪ · צפוי
   26,000 ₪ 🟢 מעל ב-5,306 ₪" (below expected 🔴 "חסר X").
 
+- D7 **Expense or budget?** A message that is only a whole block's name and an amount ("דיור 7200", "דיור 7200₪")
+  gets "הוצאה או תקציב?" with two buttons instead of a guess, with no model call: 🎯 opens the budget draft, 🧾 reads
+  the message as an expense as before. A store or item name ("סופר 300", "קפה 18") is not a block name and is
+  unchanged. Added 2026-12-09 after "דיור 7200₪" was read as an expense during the phone check (owner's yes).
+
 ## Acceptance
 1. A synthetic budget set (income, savings, blocks, a label inside a budgeted block, a label alone) gives the exact
    "נשאר לחלוקה" value, negative case included.
