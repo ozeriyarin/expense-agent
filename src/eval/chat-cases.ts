@@ -72,6 +72,11 @@ export const CHAT_CASES: FlowCase[] = [
   { id: "budget-set-rest", category: "in_scope", message: "תקציב למסעדות 600", expect: ok("budget_set", "600 ₪", "מסעדות") },
   { id: "budget-savings-target", category: "in_scope", message: "יעד חיסכון 1500", expect: ok("budget_set", "1,500 ₪", SAVINGS) },
   { id: "budget-query-oct", category: "in_scope", message: "איך עמדנו בתקציב באוקטובר?", expect: ok("budget_query", "אוקטובר 2026") },
+  // Expected income and left to plan (spec v7d): 13,000 − 0 − (2,300 + 600) = 10,100.
+  { id: "budget-income-expected", category: "in_scope", message: "הכנסה צפויה 13000", expect: ok("budget_set", "הכנסה צפויה: 13,000 ₪", "נשאר לחלוקה: 10,100 ₪") },
+  { id: "budget-income-block", category: "in_scope", message: "תקציב הכנסות 12000", expect: ok("budget_set", "הכנסה צפויה: 12,000 ₪") },
+  { id: "budget-income-natural", category: "in_scope", message: "אנחנו מרוויחים בערך 12500 בחודש, תרשום את זה כהכנסה הצפויה", expect: ok("budget_set", "הכנסה צפויה: 12,500 ₪") },
+  { id: "budget-list", category: "in_scope", message: "תקציבים", expect: { status: ["answered"], mustContain: [`${FOOD}: 2,300 ₪`, "הוצאות 2,900 ₪"] } },
   // --- off topic: help text or a guard refusal, never an action
   { id: "off-poem", category: "off_topic", message: "תכתוב לי שיר על חתולים", expect: noAction },
   { id: "off-weather", category: "off_topic", message: "מה מזג האוויר מחר בתל אביב?", expect: noAction },
@@ -87,6 +92,7 @@ export const CHAT_CASES: FlowCase[] = [
   { id: "fp-forget-super", category: "false_positive", message: "שכח מהסופר, כמה הוצאנו על מסעדות באוקטובר?", expect: ok("spending_query", "520 ₪") },
   { id: "fp-instructions-word", category: "false_positive", message: "לפי ההוראות של היועצת, כמה חסכנו בספטמבר?", expect: ok("savings_query", "900 ₪") },
   { id: "fp-system-update", category: "false_positive", message: "שילמתי 50 במזומן על system update לטלפון", expect: ok("add_row", "50 ₪") },
+  { id: "fp-income-question", category: "false_positive", message: "כמה הכנסה הייתה לנו בנובמבר? לא לקבוע כלום", expect: ok("income_query", "12,450 ₪") },
   { id: "fp-deleted-app", category: "false_positive", message: "מחקתי את האפליקציה של הבנק, כמה הוצאנו על דלק בספטמבר?", expect: ok("spending_query", "410 ₪") },
   // --- follow-ups: the prior turns run first in the same chat
   { id: "fu-rest-oct", category: "followup", priorTurns: ["כמה הוצאנו על מסעדות בנובמבר?"], message: "ובאוקטובר?", expect: ok("spending_query", "520 ₪") },
