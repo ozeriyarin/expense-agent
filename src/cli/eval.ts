@@ -19,6 +19,7 @@ import { openDb } from "../db/client.js";
 import { loadRules } from "../db/rules.js";
 import { HEBREW_MONTHS, matchTruth, sheetLines, sheetNameOf, snapshotOf } from "../eval/truth.js";
 import { parseExport, type Transaction } from "../parsers/index.js";
+import { bookFor } from "../store/workbooks.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
 
 function need(name: string): string {
@@ -50,7 +51,7 @@ if (command === "build") {
   const rows: Transaction[] = active(dedup(parsed.flatMap((p) => p.transactions.map((t) => ({ ...t, file: p.file }))), { statementTotals })).filter(
     (t) => t.date.startsWith(month) || (t.kind === "installment" && t.date < `${month}-01`),
   );
-  const ws = readBook(need("WORKBOOK_PATH")).Sheets[sheetNameOf(month)];
+  const ws = readBook(bookFor(need("WORKBOOK_PATH").replace(/\\/g, "/"), month)).Sheets[sheetNameOf(month)];
   if (!ws) {
     console.error(`no sheet ${sheetNameOf(month)} in the workbook`);
     process.exit(1);

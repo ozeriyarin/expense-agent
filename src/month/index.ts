@@ -13,6 +13,7 @@ import type { DedupedTransaction } from "../dedup/index.js";
 import { saveEvalMonth } from "../eval/dataset.js";
 import { clearExtraLabels } from "../db/extra-labels.js";
 import type { Store } from "../store/index.js";
+import { bookFor } from "../store/workbooks.js";
 import { HEBREW_MONTHS, sheetNameOf, snapshotOf, type TruthRow } from "../eval/truth.js";
 import { FREE, normLabel, planMonth, type Line, type Placement } from "../export/month-sheet.js";
 import { editWorkbookCells, type CellEdit } from "../export/xlsx-cells.js";
@@ -21,7 +22,7 @@ import { parseExport, type ParseResult } from "../parsers/index.js";
 import { saveSlotNeeds, slotChoices } from "./slots.js";
 
 /** Where a month's run stopped (spec v5-month). Running again continues from the first stage not done. */
-export type Stage = "import" | "categorize" | "questions" | "slots" | "gate" | "review" | "done";
+export type Stage = "import" | "categorize" | "questions" | "slots" | "book" | "gate" | "review" | "done";
 
 export interface MonthDeps {
   db: Db;
@@ -307,7 +308,9 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   }
 
   // 5. Plan the sheet and run the gate on the month's rows and the files that hold them.
-  const book = Buffer.from(await deps.books.read(deps.workbook));
+  const workbook = bookFor(deps.workbook, month);
+  if (!(await deps.books.exists(workbook))) return { stage: "book", message: `No workbook for ${month.slice(0, 4)} yet (${workbook}); nothing was written.` };
+  const book = Buffer.from(await deps.books.read(workbook));
   const wb = XLSX.read(book, { type: "buffer", cellFormula: true });
   const sheetName = sheetNameOf(month);
   const ws = wb.Sheets[sheetName];
@@ -334,7 +337,7 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   }
 
   // 6. The review copy, next to the original, which stays untouched.
-  const reviewPath = reviewKeyOf(deps.workbook, month);
+  const reviewPath = reviewKeyOf(workbook, month);
   const review = editWorkbookCells(book, sheetName, edits);
   await deps.books.write(reviewPath, review);
   const summary = await db.execute({ sql: "SELECT summary FROM month_runs WHERE month = ?", args: [month] });
@@ -375,12 +378,13 @@ export async function approveMonth(db: Db, month: string, deps: ApproveDeps, tod
     ? await deps.books.exists(run.reviewPath).catch((e: unknown) => { if (/bad store key/.test(String(e))) return false; throw e; })
     : false;
   if (run?.stage !== "review" || !run.reviewPath || !hasReview) return `${monthName(month)}: אין עותק לבדיקה שמחכה לאישור.`;
-  const current = await deps.books.read(deps.workbook);
+  const workbook = bookFor(deps.workbook, month);
+  const current = await deps.books.read(workbook);
   await deps.backups.write(`workbook-before-${month}-${today}.xlsx`, current);
   // Only this month's cells go into the workbook as it is now, so months approved in any order keep each other
   // (decision 2026-12-06). A run reviewed before the edits were kept falls back to the whole review copy.
-  if (run.edits) await deps.books.write(deps.workbook, editWorkbookCells(current, sheetNameOf(month), run.edits));
-  else await deps.books.copy(run.reviewPath, deps.workbook);
+  if (run.edits) await deps.books.write(workbook, editWorkbookCells(current, sheetNameOf(month), run.edits));
+  else await deps.books.copy(run.reviewPath, workbook);
   await saveEvalMonth(db, month, await truthOf(db, month));
   // The month's ➕ labels are rows in the sheet now; the taxonomy reads them from there after the next restart.
   await clearExtraLabels(db, month);

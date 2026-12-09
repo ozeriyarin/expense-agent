@@ -16,6 +16,12 @@ export interface BookRef { store: Store; key: string }
 /** A book's year is the first 20xx in its file name ("הוצאות והכנסות 2026.xlsx"); without one it gives labels only. */
 export const yearOf = (key: string) => key.split("/").at(-1)!.match(/20\d\d/)?.[0] ?? null;
 
+/** The month's year file: the workbook's name with its year swapped for the month's (spec v8 Y1); no year, no change. */
+export function bookFor(workbook: string, month: string): string {
+  const slash = workbook.lastIndexOf("/") + 1;
+  return workbook.slice(0, slash) + workbook.slice(slash).replace(/20\d\d/, month.slice(0, 4));
+}
+
 export const parseBook = (bytes: Uint8Array) => XLSX.read(bytes, { type: "buffer", cellFormula: true });
 
 export class WorkbookCache {

@@ -1,7 +1,7 @@
 import * as XLSX from "xlsx";
 import { describe, expect, it } from "vitest";
 import { MemoryStore, type Store } from "../../src/store/index.js";
-import { WorkbookCache, yearOf } from "../../src/store/workbooks.js";
+import { bookFor, WorkbookCache, yearOf } from "../../src/store/workbooks.js";
 import type { ExtraLabel } from "../../src/db/extra-labels.js";
 import { isKnownLabel } from "../../src/categorize/taxonomy.js";
 import { labelRows } from "../../src/chat/menus.js";
@@ -49,6 +49,10 @@ describe("WorkbookCache (spec v6 D8)", () => {
   it("reads the year from the file name", () => {
     expect(yearOf("dir/הוצאות והכנסות 2026.xlsx")).toBe("2026");
     expect(yearOf("snapshot.xlsx")).toBeNull();
+    // The month's year file (spec v8 Y1): only the file name's year changes, never a folder's.
+    expect(bookFor("2026/הוצאות והכנסות 2026.xlsx", "2027-01")).toBe("2026/הוצאות והכנסות 2027.xlsx");
+    expect(bookFor("הוצאות והכנסות 2026.xlsx", "2026-12")).toBe("הוצאות והכנסות 2026.xlsx");
+    expect(bookFor("snapshot.xlsx", "2027-01")).toBe("snapshot.xlsx");
   });
 
   it("loads month totals from dated books and labels from every book, ➕ labels merged in", async () => {

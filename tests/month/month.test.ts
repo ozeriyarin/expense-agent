@@ -113,6 +113,19 @@ describe("monthly flow (spec v5-month)", () => {
     expect(await approveMonth(db, "2026-10", approve, "2026-11-01")).toMatch(/אין עותק/);
   });
 
+  it("writes into the month's year file whatever year the configured name has, and stops when that file is missing (spec v8 Y1)", async () => {
+    const { db, deps, workbookPath } = await setup();
+    const original = readFileSync(workbookPath);
+    await runMonth("2026-10", deps);
+    const [q] = await listOpenQuestions(db);
+    await answerQuestion(db, q!.id, q!.options[0]!);
+    const missing = await runMonth("2026-10", { ...deps, workbook: "other 2026.xlsx" });
+    expect(missing).toMatchObject({ stage: "book", message: expect.stringContaining("other 2026.xlsx") });
+    // A name of another year still finds "book 2026.xlsx" for a 2026 month.
+    expect((await runMonth("2026-10", { ...deps, workbook: "book 2031.xlsx" })).stage).toBe("gate");
+    expect(readFileSync(workbookPath).equals(original)).toBe(true);
+  });
+
   it("the approval message counts filled empty slots and lists only replaced labels", () => {
     const lines = [{ category: FUN, subcategory: "בתי קפה", amounts: [10] }];
     const at = (subcategory: string, previousLabel: string | null, how: "free_slot" | "renamed_unused" | "existing") => ({ category: FUN, subcategory, row: 33, how, previousLabel, total: 10 });
