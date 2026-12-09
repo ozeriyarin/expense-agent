@@ -21,6 +21,15 @@ export async function hasBudgets(db: Db): Promise<boolean> {
   return r.rows.length > 0;
 }
 
+/** True once this block (subcategory null) or label ever had a budget row, removals included (spec v7d D5). */
+export async function hasBudgetFor(db: Db, category: string, subcategory: string | null): Promise<boolean> {
+  const r = await db.execute({
+    sql: "SELECT 1 FROM budgets WHERE category = ? AND subcategory = ? LIMIT 1",
+    args: [category, subcategory?.trim() ?? ""],
+  });
+  return r.rows.length > 0;
+}
+
 /** The budgets in force in `month`: per block or label, the latest row from that month or before; zero means none. */
 export async function budgetsFor(db: Db, month: string): Promise<Budget[]> {
   const r = await db.execute({

@@ -115,12 +115,22 @@ describe("budget menu", () => {
     expect(await budgetsFor(db, "2026-11")).toEqual([{ category: FOOD, subcategory: null, amount: 1500, fromMonth: "2026-11" }]);
   });
 
-  it("✓ saves from the month the draft named, even if another budget was saved in between", async () => {
+  it("a line that never had a budget starts at the last closed month, even when other budgets exist (spec v7d D5)", async () => {
+    const { db, tg, menu } = await setup();
+    await setBudget(db, { category: FOOD, subcategory: null, amount: 1000, fromMonth: "2026-10", createdBy: "owner" });
+    await menu.askSet(5, { category: SAVINGS, subcategory: null, amount: 500 });
+    expect(tg.sent[0]!.text).toMatch(/מאוקטובר 2026 והלאה/);
+    await menu.onTap("owner", 5, 1, "ok");
+    expect((await budgetsFor(db, "2026-10")).find((b) => b.category === SAVINGS)?.fromMonth).toBe("2026-10");
+  });
+
+  it("✓ saves from the month the draft named, even if this line got a budget in between", async () => {
     const { db, menu } = await setup();
     await menu.askSet(5, { category: FOOD, subcategory: null, amount: 1000 }); // no budgets yet: from October
-    await setBudget(db, { category: SAVINGS, subcategory: null, amount: 500, fromMonth: "2026-10", createdBy: "owner" });
+    await setBudget(db, { category: FOOD, subcategory: null, amount: 900, fromMonth: "2026-11", createdBy: "owner" });
     await menu.onTap("owner", 5, 1, "ok");
-    expect((await budgetsFor(db, "2026-10")).find((b) => b.category === FOOD)?.fromMonth).toBe("2026-10");
+    const rows = await db.execute("SELECT from_month FROM budgets WHERE amount = 1000");
+    expect(rows.rows.map((r) => String(r["from_month"]))).toEqual(["2026-10"]);
   });
 
   it("✏️ then a number changes the amount; ✗ saves nothing", async () => {
