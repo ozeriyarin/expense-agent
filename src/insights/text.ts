@@ -2,6 +2,7 @@ import { monthName } from "../month/reminder.js";
 import { INCOME, SAVINGS } from "../chat/ledger.js";
 import type { Kind, Line, MonthInsights, YearInsights, YearLine } from "./compare.js";
 import { arrow, mark, monthRange, percentChange, shekels, signedPercent, signedShekels } from "./style.js";
+import { leftLine, type Plan } from "./plan.js";
 
 /** Fixed Hebrew wording for budget insights (spec v7 B4): every number comes from compare.ts, no model call. */
 
@@ -34,8 +35,9 @@ const averageName = (i: MonthInsights) =>
   i.averageOver.length === 0 ? "אין חודשים קודמים להשוואה"
     : `השוואה לממוצע ${monthRange(i.averageOver[0]!, i.averageOver.at(-1)!)}`;
 
-/** The headline for "תקציב" (spec v7c R1, R3): totals, what rose and fell most vs the average, budget status. */
-export function headlineReport(i: MonthInsights, title = "תקציב"): string {
+/** The headline for "תקציב" (spec v7c R1, R3): totals, what rose and fell most vs the average, budget status,
+ * then the month's left to plan when budgets are given (spec v7d D2). */
+export function headlineReport(i: MonthInsights, title = "תקציב", plan?: Plan): string {
   const expenses = i.blocks.filter((b) => b.kind === "expense");
   const income = i.blocks.find((b) => b.kind === "income");
   const savings = i.blocks.find((b) => b.kind === "savings");
@@ -68,6 +70,7 @@ export function headlineReport(i: MonthInsights, title = "תקציב"): string {
     out.push("", "🎯 תקציב:");
     for (const l of [...budgeted].sort((a, b) => order(a) - order(b))) out.push(`• ${l.subcategory ?? l.category} ${shekels(l.actual)} / ${shekels(l.budget!)} ${budgetBadge(l)}`);
   }
+  if (plan) out.push(...(budgeted.length ? [] : [""]), leftLine(plan));
   return out.join("\n");
 }
 

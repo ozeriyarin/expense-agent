@@ -63,7 +63,7 @@ export const HELP = [
   "• \"מה המאזן שלנו?\" (הכנסות פחות חסכונות והוצאות, כמו בגיליון), \"כמה הכנסנו בנובמבר?\", \"כמה חסכנו השנה?\"",
   "• \"שאלות\" כדי לראות את השאלות הפתוחות שלי",
   "• \"חוקים\" לרשימת החוקים (או \"חוקים זארה\" לחיפוש), ❌ מכבה חוק; \"חוק חדש\" כדי להוסיף",
-  "• \"תקציב\" להשוואה של החודש שנסגר (או \"תקציב אוקטובר\"); \"תקציב סופר 3000\", \"יעד חיסכון 2000\" או \"הכנסה צפויה 26000\" כדי לקבוע",
+  "• \"תקציב\" להשוואה של החודש שנסגר (או \"תקציב אוקטובר\"); \"תקציב סופר 3000\", \"יעד חיסכון 2000\" או \"הכנסה צפויה 26000\" כדי לקבוע; \"תקציבים\" לרשימה וכמה נשאר לחלוקה",
   "• \"השוואה שנתית\" (או \"השוואה 2026\") להשוואה מול השנה הקודמת",
 ].join("\n");
 
@@ -303,6 +303,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     if (text === "חוק חדש" || text === "/newrule") { await rules.askPattern(chatId); return; }
     const rulesCmd = /^(?:חוקים|\/rules)(?:\s+(.+))?$/.exec(text);
     if (rulesCmd) { await rules.list(chatId, (rulesCmd[1] ?? "").trim()); return; }
+    if (text.trim() === "תקציבים") { await budget.list(chatId); return; }
     const budgetMonth = budgetCommand(text, deps.today());
     if (budgetMonth !== undefined) { await budget.report(chatId, budgetMonth); return; }
     const compareYear = yearCommand(text);

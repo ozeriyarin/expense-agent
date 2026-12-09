@@ -8,6 +8,7 @@ import { FakeTelegram } from "../../src/telegram/api.js";
 
 // Synthetic labels and amounts only.
 const FOOD = "סופר, מזון ופארם";
+const NO_INCOME = "כדי לראות כמה נשאר לחלוקה, קבע הכנסה צפויה, למשל \"הכנסה צפויה 26000\".";
 const taxonomy = taxonomyFromSheets([{ L33: { label: "קניות בסופר" }, N33: { value: 1 } }]);
 const ledger: Ledger = new Map([
   ["2026-09", { [FOOD]: { "קניות בסופר": 1500 }, [INCOME]: { "משכורת": 9000 } }],
@@ -72,6 +73,7 @@ describe("budget menu", () => {
       "1. הכנסה צפויה: 9,150 ₪", // the expected income, from the same average (spec v7d D1)
       "2. יעד חיסכון: בלי יעד", // no savings in these months, still offered (spec v7d D3)
       `3. ${FOOD}: 1,380 ₪`, // (1500 + 1250) / 2 = 1375, to tens
+      "💰 נשאר לחלוקה: 7,770 ₪", // 9,150 − 0 − 1,380 (spec v7d D2)
       "✓ שומר את כולם מאוקטובר 2026 והלאה. ✏️ משנה אחד (0 = בלי תקציב).", // the last closed month (spec v7c R7)
     ].join("\n"));
     expect(tg.sent[0]!.buttons!.flat().map((b) => [b.text, b.data])).toEqual([
@@ -103,7 +105,7 @@ describe("budget menu", () => {
   it("a budget is saved only after ✓, from the last closed month on (spec v7c R7)", async () => {
     const { db, tg, menu, events } = await setup();
     await menu.askSet(5, { category: FOOD, subcategory: null, amount: 1000 });
-    expect(tg.sent[0]!.text).toBe(`תקציב ${FOOD}: 1,000 ₪ לחודש, מאוקטובר 2026 והלאה.\nלשמור?`);
+    expect(tg.sent[0]!.text).toBe(`תקציב ${FOOD}: 1,000 ₪ לחודש, מאוקטובר 2026 והלאה.\n${NO_INCOME}\nלשמור?`);
     expect(await budgetsFor(db, "2026-10")).toEqual([]);
     await menu.onTap("owner", 5, 1, "ok");
     expect(await budgetsFor(db, "2026-10")).toEqual([{ category: FOOD, subcategory: null, amount: 1000, fromMonth: "2026-10" }]);
@@ -116,7 +118,7 @@ describe("budget menu", () => {
     const { db, tg, menu } = await setup();
     await setBudget(db, { category: FOOD, subcategory: null, amount: 1000, fromMonth: "2026-10", createdBy: "owner" });
     await menu.askSet(5, { category: FOOD, subcategory: null, amount: 1500 });
-    expect(tg.sent[0]!.text).toBe(`תקציב ${FOOD}: 1,500 ₪ לחודש, מנובמבר 2026 והלאה.\nלשמור?`);
+    expect(tg.sent[0]!.text).toBe(`תקציב ${FOOD}: 1,500 ₪ לחודש, מנובמבר 2026 והלאה.\n${NO_INCOME}\nלשמור?`);
     await menu.onTap("owner", 5, 1, "ok");
     expect(await budgetsFor(db, "2026-10")).toEqual([{ category: FOOD, subcategory: null, amount: 1000, fromMonth: "2026-10" }]);
     expect(await budgetsFor(db, "2026-11")).toEqual([{ category: FOOD, subcategory: null, amount: 1500, fromMonth: "2026-11" }]);
@@ -163,9 +165,39 @@ describe("budget menu", () => {
   it("an expected income is a draft like any budget, saved after ✓ (spec v7d D1)", async () => {
     const { db, tg, menu } = await setup();
     await menu.askSet(5, { category: INCOME, subcategory: null, amount: 9000 });
-    expect(tg.sent[0]!.text).toBe("הכנסה צפויה: 9,000 ₪ לחודש, מאוקטובר 2026 והלאה.\nלשמור?");
+    expect(tg.sent[0]!.text).toBe("הכנסה צפויה: 9,000 ₪ לחודש, מאוקטובר 2026 והלאה.\nאחרי השמירה: 💰 נשאר לחלוקה: 9,000 ₪\nלשמור?");
     await menu.onTap("owner", 5, 1, "ok");
     expect(await budgetsFor(db, "2026-10")).toEqual([{ category: INCOME, subcategory: null, amount: 9000, fromMonth: "2026-10" }]);
-    expect(tg.edits[0]!.text).toBe("נשמר ✓ הכנסה צפויה: 9,000 ₪ לחודש.");
+    expect(tg.edits[0]!.text).toBe("נשמר ✓ הכנסה צפויה: 9,000 ₪ לחודש.\n💰 נשאר לחלוקה: 9,000 ₪");
+  });
+
+  it("a draft shows the left to plan after it, replacing the line's own budget (spec v7d D2)", async () => {
+    const { db, tg, menu } = await setup();
+    await setBudget(db, { category: INCOME, subcategory: null, amount: 9000, fromMonth: "2026-10", createdBy: "owner" });
+    await setBudget(db, { category: FOOD, subcategory: null, amount: 1000, fromMonth: "2026-10", createdBy: "owner" });
+    await menu.askSet(5, { category: FOOD, subcategory: null, amount: 9500 }); // replaces 1,000, not added to it
+    expect(tg.sent[0]!.text.split("\n")[1]).toBe("אחרי השמירה: 🔴 חסר לחלוקה: 500 ₪");
+  });
+
+  it("\"תקציבים\" lists every budget in force with its start, then the left to plan (spec v7d D4)", async () => {
+    const { db, tg, menu } = await setup();
+    await menu.list(5);
+    expect(tg.sent[0]!.text).toMatch(/^עוד אין תקציבים/);
+    await setBudget(db, { category: INCOME, subcategory: null, amount: 9000, fromMonth: "2026-10", createdBy: "owner" });
+    await setBudget(db, { category: FOOD, subcategory: null, amount: 1200, fromMonth: "2026-10", createdBy: "owner" });
+    await setBudget(db, { category: FOOD, subcategory: "קניות בסופר", amount: 1000, fromMonth: "2026-11", createdBy: "owner" });
+    await setBudget(db, { category: SAVINGS, subcategory: null, amount: 500, fromMonth: "2026-11", createdBy: "owner" });
+    await menu.list(5);
+    expect(tg.sent[1]!.text).toBe([
+      "🎯 התקציבים בנובמבר 2026",
+      "💰 הכנסה צפויה: 9,000 ₪ (מאוקטובר 2026)",
+      "🟠 יעד חיסכון: 500 ₪ (מנובמבר 2026)",
+      "הוצאות:",
+      `• ${FOOD}: 1,200 ₪ (מאוקטובר 2026)`,
+      "   ↳ קניות בסופר: 1,000 ₪ (מנובמבר 2026)", // inside the block's 1,200, not counted again
+      "",
+      "הכנסה צפויה 9,000 ₪ − חיסכון 500 ₪ − הוצאות 1,200 ₪",
+      "💰 נשאר לחלוקה: 7,300 ₪",
+    ].join("\n"));
   });
 });

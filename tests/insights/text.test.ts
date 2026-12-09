@@ -43,6 +43,11 @@ describe("budget texts", () => {
     ].join("\n"));
   });
 
+  it("with budgets given, the headline ends with the left to plan (spec v7d D2)", () => {
+    const lines = headlineReport(oct, "תקציב", { income: 9000, savings: 600, expenses: 1500, left: 6900 }).split("\n");
+    expect(lines.slice(-2)).toEqual([`• ${FUN} 450 ₪ / 500 ₪ 🟢 נשאר 50 ₪`, "💰 נשאר לחלוקה: 6,900 ₪"]);
+  });
+
   it("savings show in the headline at 0 ₪ with no target (spec v7d D3)", () => {
     const none: Ledger = new Map([...ledger].map(([m, t]) => [m, { ...t, [SAVINGS]: {} }]));
     expect(headlineReport(compareMonth(none, [], "2026-10")).split("\n")).toContain("חסכונות: 0 ₪ 🟠");
