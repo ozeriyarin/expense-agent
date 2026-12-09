@@ -69,7 +69,7 @@ export const HELP = [
 
 const money = (n: number) => `${n.toLocaleString("he-IL", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₪`;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const BLOCK_AMOUNT = /^(\D+?)\s*(\d+(?:\.\d{1,2})?)\s*₪?$/;
+const BLOCK_AMOUNT = /^(\D+?)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*₪?$/;
 
 /** Israel's calendar date, whatever the server's time zone. */
 export function israelToday(now = new Date()): string {
@@ -356,9 +356,10 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     // A whole block's name and an amount ("דיור 7200") may be an expense or a budget: ask, no model call (spec v7d D7).
     const bare = BLOCK_AMOUNT.exec(text);
     if (bare && CATEGORIES.includes(bare[1]!.trim())) {
-      await setState(deps.db, chatId, "await_kind", { text, category: bare[1]!.trim(), amount: Number(bare[2]) });
+      const amount = Number(`${bare[2]!.replace(/,/g, "")}${bare[3] ?? ""}`);
+      await setState(deps.db, chatId, "await_kind", { text, category: bare[1]!.trim(), amount });
       log("chat.kind_asked", { user });
-      await deps.tg.sendMessage(chatId, `${bare[1]!.trim()} ${money(Number(bare[2]))}: הוצאה או תקציב?`,
+      await deps.tg.sendMessage(chatId, `${bare[1]!.trim()} ${money(amount)}: הוצאה או תקציב?`,
         [[{ text: "🧾 הוצאה", data: "K:e" }, { text: "🎯 תקציב", data: "K:b" }]]);
       return;
     }

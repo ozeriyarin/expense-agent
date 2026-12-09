@@ -106,6 +106,8 @@ describe("expense or budget? (spec v7d D7)", () => {
     expect(tg.sent.at(-1)!.text).toMatch(new RegExp(`^תקציב ${SUPER}: 900 ₪ לחודש`));
     await tap("K:b"); // a second tap: the question is gone
     expect(tg.edits.at(-1)!.text).toBe("פג הזמן. שלח את ההודעה שוב.");
+    await say(`${SUPER} 7,200.50 ₪`);
+    expect(tg.sent.at(-1)!.text).toBe(`${SUPER} 7,200.5 ₪: הוצאה או תקציב?`);
   });
 
   it("🧾 reads the same message as an expense; a store name never asks", async () => {
