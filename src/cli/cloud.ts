@@ -19,6 +19,8 @@ import { monthActions } from "../month/actions.js";
 import { createHandler, queuedMonthHooks, serve, taskRunners } from "../server/index.js";
 import { scoped } from "../store/index.js";
 import { WorkbookCache } from "../store/workbooks.js";
+import { callLogger } from "../db/spend.js";
+import { embedderFromEnv } from "../providers/voyage.js";
 import { BotApi } from "../telegram/api.js";
 import { allowedUsers, appCore, need } from "./context.js";
 
@@ -64,8 +66,9 @@ const serviceUrl = need("SERVICE_URL");
 const invoker = need("TASKS_INVOKER");
 const queue = cloudTasks({ project, location: need("TASKS_LOCATION"), queue: need("TASKS_QUEUE"), serviceUrl, invoker, auth: google });
 
+const embedder = embedderFromEnv(callLogger(db));
 const actions = monthActions({
-  db, core, tg, taxonomy, exports, books, workbook, backups: scoped(books, "backups"), today: israelToday, log, ledger,
+  db, core, tg, taxonomy, exports, books, workbook, backups: scoped(books, "backups"), today: israelToday, log, ledger, ...(embedder && { embedder }),
   afterApprove: () => workbooks.load(),
   beforeRun: () => workbooks.refresh(),
 });

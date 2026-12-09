@@ -23,6 +23,7 @@
     "rules": "tsx --env-file-if-exists=.env src/cli/rules.ts",
     "month": "tsx --env-file-if-exists=.env src/cli/month.ts",
     "migrate:data": "tsx --env-file-if-exists=.env src/cli/migrate-data.ts",
+    "embed": "tsx --env-file-if-exists=.env src/cli/embed.ts",
     "graph:login": "tsx --env-file-if-exists=.env src/cli/graph-login.ts"
   },
   "license": "MIT",

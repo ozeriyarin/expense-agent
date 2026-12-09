@@ -96,7 +96,12 @@ describe("monthly flow (spec v5-month)", () => {
     writeFileSync(workbookPath, editWorkbookCells(readFileSync(workbookPath), "ספטמבר", [{ ref: "A1", kind: "formula", formula: "77", cached: 77 }]));
     const beforeApproval = readFileSync(workbookPath);
     await db.execute("INSERT INTO extra_labels (category, label, month, created_by) VALUES ('x', 'a', '2026-10', 't'), ('x', 'b', '2026-11', 't')");
-    expect(await approveMonth(db, "2026-10", approve, "2026-11-01")).toMatch(/נסגר/);
+    const embedded: string[] = [];
+    const embedder = { model: "fake", embed: async (t: readonly string[]) => { embedded.push(...t); return t.map(() => new Array<number>(1024).fill(0.5)); } };
+    expect(await approveMonth(db, "2026-10", { ...approve, embedder }, "2026-11-01")).toMatch(/נסגר/);
+    // ✓ embeds the month's merchants (spec v10 E2).
+    expect(Number((await db.execute("SELECT COUNT(*) AS n FROM merchant_vectors")).rows[0]!["n"])).toBe(embedded.length);
+    expect(embedded.length).toBeGreaterThan(0);
     // ✓ clears that month's ➕ labels only: the sheet holds them now.
     expect((await db.execute("SELECT month FROM extra_labels")).rows.map((r) => r["month"])).toEqual(["2026-11"]);
     const approved = XLSX.read(readFileSync(workbookPath), { type: "buffer", cellFormula: true });

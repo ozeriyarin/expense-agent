@@ -12,6 +12,8 @@ import { LocalStore, localFile } from "../store/index.js";
 import { BotApi } from "../telegram/api.js";
 import { monthActions } from "../month/actions.js";
 import { WorkbookCache } from "../store/workbooks.js";
+import { callLogger } from "../db/spend.js";
+import { embedderFromEnv } from "../providers/voyage.js";
 import { allowedUsers, appCore, need } from "./context.js";
 
 const allowed = allowedUsers();
@@ -44,8 +46,9 @@ if (await tg.webhookUrl()) {
   console.log("webhook removed: the cloud bot gets no messages until its deploy step sets it again");
 }
 const log = (event: string, data: Record<string, unknown>) => console.log(new Date().toISOString(), event, JSON.stringify(data));
+const embedder = embedderFromEnv(callLogger(db));
 const actions = monthActions({
-  db, core, tg, taxonomy, exports, ...book, backups: new LocalStore(join(dataDir, "backups")), today: israelToday, log, ledger,
+  db, core, tg, taxonomy, exports, ...book, backups: new LocalStore(join(dataDir, "backups")), today: israelToday, log, ledger, ...(embedder && { embedder }),
   // After ✓, reload the months the bot answers from.
   afterApprove: () => workbooks.load(),
   beforeRun: () => workbooks.refresh(),

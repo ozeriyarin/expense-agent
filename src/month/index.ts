@@ -10,7 +10,9 @@ import { mergeChatInto } from "../db/questions.js";
 import { importFiles, type ExportFile } from "../db/import.js";
 import { loadRules } from "../db/rules.js";
 import type { DedupedTransaction } from "../dedup/index.js";
-import { saveEvalMonth } from "../eval/dataset.js";
+import { loadEvalSet, saveEvalMonth } from "../eval/dataset.js";
+import { syncMerchantVectors } from "../db/merchant-vectors.js";
+import type { Embedder } from "../providers/voyage.js";
 import { clearExtraLabels } from "../db/extra-labels.js";
 import type { Store } from "../store/index.js";
 import { bookFor } from "../store/workbooks.js";
@@ -365,6 +367,9 @@ export interface ApproveDeps {
   workbook: string;
   /** Backups of the workbook before each approval (EXPENSE_DATA_DIR/backups on the PC, `backups/` beside it in the cloud). */
   backups: Store;
+  /** With it, ✓ also embeds the merchants that have no vector yet (spec v10 E2); a failure only logs. */
+  embedder?: Embedder;
+  log?: (event: string, data: Record<string, unknown>) => void;
 }
 
 /**
@@ -387,6 +392,12 @@ export async function approveMonth(db: Db, month: string, deps: ApproveDeps, tod
   if (run.edits) await deps.books.write(workbook, editWorkbookCells(current, sheetNameOf(month), run.edits));
   else await deps.books.copy(run.reviewPath, workbook);
   await saveEvalMonth(db, month, await truthOf(db, month));
+  if (deps.embedder) {
+    // The whole eval set, so each merchant's label counts stay right; only merchants with no vector are embedded.
+    await syncMerchantVectors(db, deps.embedder, await loadEvalSet(db))
+      .then((r) => deps.log?.("vectors.sync", { month, ...r }))
+      .catch((e: unknown) => deps.log?.("vectors.failed", { month, error: String(e) }));
+  }
   // The month's ➕ labels are rows in the sheet now; the taxonomy reads them from there after the next restart.
   await clearExtraLabels(db, month);
   await setStage(db, month, "done");

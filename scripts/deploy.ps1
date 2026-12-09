@@ -1,7 +1,8 @@
 # Deploys the cloud bot (spec v6-deploy D3-D6, D12). Yarin runs it; Claude never deploys.
 # Settings: .env.deploy next to the repo root (git-ignored; template scripts/deploy.env.example). Secrets stay in Secret Manager.
-# Usage: scripts/deploy.ps1 [-Step all|queue|service|url|scheduler|webhook]
-param([ValidateSet("all", "queue", "service", "url", "scheduler", "webhook")][string]$Step = "all")
+# Usage: scripts/deploy.ps1 [-Step all|queue|service|url|scheduler|webhook|voyage-key]
+#   voyage-key: copies VOYAGE_API_KEY from the repo's .env into Secret Manager (spec v10 E1); run once, before service.
+param([ValidateSet("all", "queue", "service", "url", "scheduler", "webhook", "voyage-key")][string]$Step = "all")
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 
@@ -42,6 +43,23 @@ if ($Step -in "all", "queue") {
   Assert-Ok "$verb the queue"
 }
 
+if ($Step -eq "voyage-key") {
+  Write-Host "== secret voyage-key from VOYAGE_API_KEY in .env (the value is never printed)"
+  $line = Get-Content (Join-Path $root ".env") | Where-Object { $_ -match '^\s*VOYAGE_API_KEY\s*=' } | Select-Object -First 1
+  $key = if ($line) { ($line -split '=', 2)[1].Trim().Trim('"') } else { "" }
+  if (-not $key) { throw "VOYAGE_API_KEY is empty in .env" }
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) "expense-agent-voyage.txt"
+  [IO.File]::WriteAllText($tmp, $key, [Text.UTF8Encoding]::new($false))
+  try {
+    gcloud secrets describe voyage-key 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { gcloud secrets versions add voyage-key --data-file $tmp | Out-Null }
+    else { gcloud secrets create voyage-key --replication-policy automatic --data-file $tmp | Out-Null }
+    Assert-Ok "store voyage-key"
+  } finally { Remove-Item $tmp -ErrorAction SilentlyContinue }
+  gcloud secrets add-iam-policy-binding voyage-key --member "serviceAccount:$runAccount" --role roles/secretmanager.secretAccessor | Out-Null
+  Assert-Ok "let the service read voyage-key"
+}
+
 if ($Step -in "all", "service") {
   Write-Host "== service ${service}: build from the Dockerfile, max 1 instance, 15 min requests"
   # A redeploy keeps the real URL; only the first deploy waits for the url step.
@@ -62,7 +80,11 @@ if ($Step -in "all", "service") {
   $secrets = @(
     "ANTHROPIC_API_KEY=anthropic-key:latest", "GEMINI_API_KEY=gemini-key:latest", "TELEGRAM_BOT_TOKEN=telegram-bot:latest",
     "TELEGRAM_WEBHOOK_SECRET=telegram-webhook:latest", "DATABASE_AUTH_TOKEN=turso-db:latest"
-  ) -join ","
+  )
+  # Merchant vectors are optional (spec v10): the key goes in only once the voyage-key step stored it.
+  gcloud secrets describe voyage-key 2>$null | Out-Null
+  if ($LASTEXITCODE -eq 0) { $secrets += "VOYAGE_API_KEY=voyage-key:latest" } else { Write-Host "   no voyage-key secret: merchant vectors stay off" }
+  $secrets = $secrets -join ","
   gcloud run deploy $service --source $root --region $region --service-account $runAccount `
     --min-instances 0 --max-instances 1 --memory (Need "RUN_MEMORY") --timeout 15m --allow-unauthenticated `
     --env-vars-file $envFile --set-secrets $secrets

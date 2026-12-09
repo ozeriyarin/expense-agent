@@ -149,6 +149,22 @@ export const SCHEMA: string[] = [
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
+  // One vector per owner-confirmed merchant and direction (spec v10 E2); `labels` > 1 means the merchant took several
+  // labels (by amount), so a close match only hints and never files.
+  `CREATE TABLE IF NOT EXISTS merchant_vectors (
+    id INTEGER PRIMARY KEY,
+    merchant TEXT NOT NULL,
+    direction TEXT NOT NULL,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    subcategory TEXT NOT NULL,
+    labels INTEGER NOT NULL,
+    rows INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    vec F32_BLOB(1024) NOT NULL,
+    UNIQUE (merchant, direction)
+  )`,
+  "CREATE INDEX IF NOT EXISTS merchant_vectors_idx ON merchant_vectors (libsql_vector_idx(vec))",
   // Telegram update ids already handled; a re-sent update is dropped (D3).
   `CREATE TABLE IF NOT EXISTS tg_updates (
     update_id INTEGER PRIMARY KEY,

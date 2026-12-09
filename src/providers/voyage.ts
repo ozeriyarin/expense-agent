@@ -5,6 +5,8 @@ export const VOYAGE_MODEL = process.env["VOYAGE_MODEL"] ?? "voyage-4-lite";
 /** USD per million input tokens (checked 2026-12-09; the first 200M tokens per account are free). */
 export const VOYAGE_USD_PER_MTOK = 0.02;
 const URL = "https://api.voyageai.com/v1/embeddings";
+/** Fixed so the vectors fit the F32_BLOB(1024) column (src/db/schema.ts). */
+export const VOYAGE_DIMS = 1024;
 /** The API takes up to 1,000 inputs a request; smaller batches keep one failure small. */
 const BATCH = 128;
 
@@ -41,7 +43,7 @@ export class VoyageEmbedder implements Embedder {
       res = await this.fetchFn(URL, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${this.key}` },
-        body: JSON.stringify({ input, model: this.model, input_type: "document" }),
+        body: JSON.stringify({ input, model: this.model, input_type: "document", output_dimension: VOYAGE_DIMS }),
         signal: AbortSignal.timeout(20_000),
       });
     } catch (error) {
@@ -59,6 +61,12 @@ export class VoyageEmbedder implements Embedder {
     if (vectors.length !== input.length) throw new Error(`voyage: ${vectors.length} vectors for ${input.length} inputs`);
     return vectors;
   }
+}
+
+/** The embedder when VOYAGE_API_KEY is set; without it month runs work as before (spec v10 E1). */
+export function embedderFromEnv(log?: (entry: CallLogEntry) => void | Promise<void>): Embedder | undefined {
+  const key = process.env["VOYAGE_API_KEY"];
+  return key ? new VoyageEmbedder(key, log) : undefined;
 }
 
 /** Cosine similarity of two vectors of one length. */

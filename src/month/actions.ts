@@ -11,6 +11,7 @@ import { telegramNotify } from "./notify.js";
 import { markReminded, monthName, reminderDue, reminderText } from "./reminder.js";
 import { newYearBook } from "../export/new-year.js";
 import { bookFor } from "../store/workbooks.js";
+import type { Embedder } from "../providers/voyage.js";
 
 /**
  * ▶ run, ✓ approve and the reminder on the 1st, shared by the PC bot (called in place) and the cloud server (called
@@ -25,6 +26,8 @@ export interface MonthActionDeps {
   books: Store;
   workbook: string;
   backups: Store;
+  /** Merchant vectors on ✓ (spec v10 E2); missing when there is no VOYAGE_API_KEY. */
+  embedder?: Embedder;
   today: () => string;
   log: (event: string, data: Record<string, unknown>) => void;
   /** After ✓: reload whatever the caller keeps from the workbook (the months the bot answers from). */
@@ -53,7 +56,7 @@ export function monthActions(deps: MonthActionDeps) {
   async function approveOnly(month: string): Promise<string> {
     let reply: string;
     try {
-      reply = await approveMonth(db, month, { books: deps.books, workbook: deps.workbook, backups: deps.backups }, deps.today());
+      reply = await approveMonth(db, month, { books: deps.books, workbook: deps.workbook, backups: deps.backups, ...(deps.embedder && { embedder: deps.embedder }), log: deps.log }, deps.today());
     } catch (error) {
       log("month.approve_failed", { month, message: error instanceof Error ? error.message : String(error) });
       return isLocked(error) ? "הגיליון פתוח באקסל. סגור אותו ולחץ ✓ שוב." : "ההחלפה נכשלה, הפרטים בלוג.";
