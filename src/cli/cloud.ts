@@ -47,6 +47,7 @@ const workbook = need("WORKBOOK");
 const db = await openDb(need("DATABASE_URL"));
 const workbooks = new WorkbookCache({
   books: (process.env["BOOKS"] || workbook).split(";").filter(Boolean).map((key) => ({ store: books, key })),
+  yearBooks: { store: books, key: workbook, today: () => israelToday() },
   aliases: () => loadAliases(db),
   extraLabels: () => loadExtraLabels(db),
   log,

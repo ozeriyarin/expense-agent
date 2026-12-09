@@ -33,20 +33,34 @@ export class WorkbookCache {
 
   constructor(private readonly o: {
     books: BookRef[];
+    /** The written workbook: this year's and last year's files by its name are read too, when they exist (spec v8 Y6). */
+    yearBooks?: BookRef & { today: () => string };
     aliases: () => Promise<Aliases>;
     /** ➕ labels of months not yet closed (spec v6 D10), merged into the menus on every load. */
     extraLabels: () => Promise<readonly ExtraLabel[]>;
     log?: (event: string, data: Record<string, unknown>) => void;
   }) {}
 
-  /** Reads every book and rebuilds labels and months. */
+  /** The listed books plus the year files by the workbook's name, each once. */
+  private list(): BookRef[] {
+    const y = this.o.yearBooks;
+    const year = Number((y?.today() ?? "").slice(0, 4));
+    const derived = y && year ? [year - 1, year].map((n) => ({ store: y.store, key: bookFor(y.key, `${n}-01`) })) : [];
+    const all = [...this.o.books, ...derived];
+    return all.filter((b, i) => all.findIndex((c) => c.store === b.store && c.key === b.key) === i);
+  }
+
+  /** Reads every book that exists and rebuilds labels and months; a missing one is skipped, never fatal. */
   async load(): Promise<void> {
+    const list = this.list();
     const [tags, aliases, extra] = await Promise.all([
-      Promise.all(this.o.books.map((b) => b.store.eTag(b.key))),
+      Promise.all(list.map((b) => b.store.eTag(b.key))),
       this.o.aliases(),
       this.o.extraLabels(),
     ]);
-    const books = await Promise.all(this.o.books.map(async (b) => ({ key: b.key, wb: parseBook(await b.store.read(b.key)) })));
+    const missing = list.filter((_, i) => tags[i] === null).map((b) => b.key);
+    if (missing.length) this.o.log?.("workbooks.missing", { keys: missing });
+    const books = await Promise.all(list.filter((_, i) => tags[i] !== null).map(async (b) => ({ key: b.key, wb: parseBook(await b.store.read(b.key)) })));
     const ledger: Ledger = new Map();
     const skipped: string[] = [];
     for (const { key, wb } of books) {
@@ -79,7 +93,7 @@ export class WorkbookCache {
   /** Re-reads when any book changed; true if it did. A failed check keeps what is in memory. */
   async refresh(): Promise<boolean> {
     try {
-      const now = await Promise.all(this.o.books.map((b) => b.store.eTag(b.key)));
+      const now = await Promise.all(this.list().map((b) => b.store.eTag(b.key)));
       if (now.length === this.tags.length && now.every((t, i) => t === this.tags[i])) return false;
       await this.load();
       return true;

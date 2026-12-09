@@ -22,6 +22,7 @@ const db = await openDb();
 // Every year's book in memory, re-read when its file changes (spec v6 D8); ➕ labels of open months merged in (D10).
 const workbooks = new WorkbookCache({
   books: (process.env["TAXONOMY_WORKBOOKS"] || need("WORKBOOK_PATH")).split(";").filter(Boolean).map((p) => localFile(p)).map(({ store, key }) => ({ store, key })),
+  yearBooks: { store: books, key: workbook, today: () => israelToday() },
   aliases: () => loadAliases(db),
   extraLabels: () => loadExtraLabels(db),
 });

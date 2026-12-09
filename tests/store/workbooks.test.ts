@@ -105,6 +105,23 @@ describe("WorkbookCache (spec v6 D8)", () => {
     expect(labelRows(cache.taxonomy[FUN], (i) => `x:${i}`).flat().map((b) => b.text)).not.toContain("");
   });
 
+  it("reads this year's and last year's files by the workbook's name, skips missing ones, and picks up a new one (spec v8 Y6)", async () => {
+    const mem = new MemoryStore();
+    await mem.write("books 2026.xlsx", book({ "דצמבר": [["L33", "N33", 120]] }));
+    const logs: string[] = [];
+    const cache = new WorkbookCache({
+      books: [{ store: mem, key: "books 2026.xlsx" }, { store: mem, key: "gone 2025.xlsx" }],
+      yearBooks: { store: mem, key: "books 2026.xlsx", today: () => "2027-01-05" },
+      aliases: async () => new Map(), extraLabels: async () => [], log: (e) => logs.push(e),
+    });
+    await cache.load(); // "gone 2025.xlsx" and "books 2027.xlsx" do not exist: skipped, no throw
+    expect([...cache.ledger.keys()]).toEqual(["2026-12"]);
+    expect(logs).toContain("workbooks.missing");
+    await mem.write("books 2027.xlsx", book({ "ינואר": [["P33", "R33", 45]] }));
+    expect(await cache.refresh()).toBe(true);
+    expect([...cache.ledger.keys()].sort()).toEqual(["2026-12", "2027-01"]);
+  });
+
   it("a failed check or read keeps what is in memory", async () => {
     const { cache, mem } = await setup();
     await mem.write("books 2026.xlsx", new Uint8Array([1, 2, 3]));
