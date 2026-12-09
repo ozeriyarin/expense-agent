@@ -1,0 +1,11 @@
+# Tasks: expected income, "left to plan" and savings always shown (v7d)
+
+Code tasks are ticked when green; task 7 is done only after the owner's phone check and the Turso read-back.
+
+- [ ] 1. Start month per line (D5): new line from the last closed month, a change from the current month
+- [ ] 2. "Left to plan" calculation and wording (D2), unit-tested on synthetic budgets
+- [ ] 3. Expected income: budget_set for income in the prompt and the draft, proposal line, headline income line (D1, D6)
+- [ ] 4. Savings always in the proposal and the headline (D3)
+- [ ] 5. "נשאר לחלוקה" in the draft, after ✓, under the proposal and in the headline; the "תקציבים" command (D2, D4)
+- [ ] 6. Invented chat eval cases, `eval:chat -- run --repeat 3`, /code-review
+- [ ] 7. Notes, push, redeploy, owner's phone check, Turso read-back
