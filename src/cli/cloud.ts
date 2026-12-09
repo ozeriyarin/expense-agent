@@ -68,7 +68,7 @@ const actions = monthActions({
 });
 // ▶ and ✓ only queue a task and answer at once (D4); the task request runs the work and replies in the chat.
 const chat = createChat({
-  db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger,
+  db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger, terms: workbooks.terms,
   refreshLedger: () => workbooks.refresh(), exports, log, ...queuedMonthHooks((task) => queue.enqueue(task), log),
   // 📗 next year's file: one read and one write, small enough to answer in the tap itself (spec v8 Y2).
   onYear: (op, year, chatId) => actions.year(op, year, chatId),

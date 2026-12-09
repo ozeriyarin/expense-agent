@@ -11,13 +11,14 @@ import { addRule } from "../db/rules.js";
 import { saveExtraLabel } from "../db/extra-labels.js";
 import { rulesMenu } from "./rules-menu.js";
 import { budgetCommand, budgetMenu, yearCommand } from "./budget-menu.js";
+import { detailCommand, detailMenu } from "./detail-menu.js";
 import { labelRows, STALE_LABEL } from "./menus.js";
 import { monthName, previousMonth, saveUpload } from "../month/reminder.js";
 import { periodName, shekels, signedShekels } from "../insights/style.js";
 import type { Store } from "../store/index.js";
 import type { Buttons, TelegramApi, TgCallbackQuery, TgMessage, TgUpdate } from "../telegram/api.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
-import { balanceOf, INCOME, monthsBetween, periodTotals, SAVINGS, sum, type Ledger, type PeriodTotals, type Totals } from "./ledger.js";
+import { balanceOf, INCOME, monthsBetween, periodTotals, SAVINGS, sum, type Ledger, type PeriodTotals, type Terms, type Totals } from "./ledger.js";
 import { chatRequest, guardRequest, rulesGuard, type ChatContext, type Intent } from "./prompt.js";
 import {
   chatRowById, clearState, createPending, excludeChatRow, findCandidates, finishPending, getPending, getState, insertChatRow,
@@ -43,6 +44,8 @@ export interface ChatDeps {
   today: () => string;
   /** Past months as the owner's workbook has them (chat/ledger). Missing: past months come from the DB only. */
   ledger?: Ledger;
+  /** Each label's separate amounts per closed month, for "פירוט" (spec v9 P4). */
+  terms?: Map<string, Terms>;
   /** Called before an answer that reads the ledger: re-reads the workbook if it changed (spec v6 D8). */
   refreshLedger?: () => Promise<unknown>;
   /** ✓ on a month's review copy (monthly flow): replaces the workbook and returns the reply text. */
@@ -86,6 +89,7 @@ export function createChat(deps: ChatDeps) {
   const log = deps.log ?? (() => {});
   const rules = rulesMenu(deps);
   const budget = budgetMenu({ ...deps, log });
+  const detail = detailMenu({ ...deps, log });
 
   const rowText = (r: ChatRow) =>
     `${r.description} ${money(r.amount)}${r.direction === "in" ? " (הכנסה)" : ""} → ${r.category} / ${r.subcategory}, ${r.date}`;
@@ -315,6 +319,8 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     if (budgetMonth !== undefined) { await budget.report(chatId, budgetMonth); return; }
     const compareYear = yearCommand(text);
     if (compareYear !== undefined) { await budget.yearCompare(chatId, compareYear); return; }
+    const detailAsk = detailCommand(text, deps.today());
+    if (detailAsk) { await detail.ask(chatId, detailAsk); return; }
     const blocked = rulesGuard(text);
     if (blocked) { log("chat.rules_guard", { reason: blocked }); await deps.tg.sendMessage(chatId, "אני לא יכול לקבל את ההודעה הזאת (אל תשלחו מספרי כרטיס או חשבון)."); return; }
 
@@ -438,6 +444,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
   async function onTap(user: string, chatId: number, msgId: number, op?: string, a?: string, b?: string, c?: string): Promise<void> {
     if (op === "R") { await rules.onTap(user, chatId, msgId, a, b, c); return; }
     if (op === "T") { await budget.onTap(user, chatId, msgId, a, b); return; }
+    if (op === "G") { await detail.onTap(chatId, msgId, a); return; }
     if (op === "K") {
       const asked = await takeState<{ text: string; category: string; amount: number }>(deps.db, chatId, "await_kind", b ?? "", AWAIT_AMOUNT_MINUTES);
       if (!asked) { await deps.tg.editMessage(chatId, msgId, "השאלה הזאת כבר לא פתוחה. שלח את ההודעה שוב."); return; }

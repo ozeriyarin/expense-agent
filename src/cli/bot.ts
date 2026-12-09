@@ -48,7 +48,7 @@ const actions = monthActions({
   afterApprove: () => workbooks.load(),
   beforeRun: () => workbooks.refresh(),
 });
-const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger, refreshLedger: () => workbooks.refresh(), log,
+const chat = createChat({ db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger, terms: workbooks.terms, refreshLedger: () => workbooks.refresh(), log,
   onApproveMonth: (month, chatId) => actions.approve(month, chatId),
   onYear: (op, year, chatId) => actions.year(op, year, chatId),
   exports,

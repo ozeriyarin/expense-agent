@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createChat, israelToday } from "../../src/chat/index.js";
+import { detailCommand, parts } from "../../src/chat/detail-menu.js";
 import { rulesGuard, type Intent } from "../../src/chat/prompt.js";
 import { sheetTotals, type Ledger } from "../../src/chat/ledger.js";
 import { taxonomyFromSheets } from "../../src/categorize/taxonomy.js";
@@ -91,6 +92,49 @@ describe("chat guards", () => {
     expect(brain.calls.sort()).toEqual(["chat", "guard"]);
     expect(tg.sent[0]!.text).toMatch(/לא משהו שאני יכול/);
     expect((await db.execute("SELECT COUNT(*) AS n FROM chat_pending")).rows[0]!["n"]).toBe(0);
+  });
+});
+
+describe("פירוט (spec v9 P1-P5)", () => {
+  it("reads the name, an optional month and year", () => {
+    expect(detailCommand("פירוט בתי קפה נובמבר", "2026-12-09")).toEqual({ name: "בתי קפה", month: "2026-11" });
+    expect(detailCommand("פירוט רכב ותחבורה", "2026-12-09")).toEqual({ name: "רכב ותחבורה", month: null });
+    expect(detailCommand("פירוט דלק בדצמבר 2025", "2026-12-09")).toEqual({ name: "דלק", month: "2025-12" });
+    expect(detailCommand("פירוט מסעדות דצמבר", "2026-11-20")).toEqual({ name: "מסעדות", month: "2025-12" }); // a month not reached yet is last year's
+    expect(detailCommand("פירוט", "2026-12-09")).toBeUndefined();
+    expect(detailCommand("כמה על פירוט", "2026-12-09")).toBeUndefined();
+  });
+
+  it("a label in a closed month lists its rows by date with no model call; the year view goes month by month", async () => {
+    const ledger: Ledger = new Map([["2026-10", { [FUN]: { "בתי קפה": 70 } }], ["2026-09", { [FUN]: { "בתי קפה": 30 } }]]);
+    const { db, brain, tg, say } = await setup({}, [], ledger);
+    for (const [i, [date, merchant, amount]] of ([["2026-10-03", "קפה אחד", 48], ["2026-10-20", "קפה שניים", 22]] as const).entries()) {
+      await db.execute({ sql: "INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind, category, subcategory) VALUES (?, 'cal', 'x', ?, ?, ?, 'ILS', 'purchase', ?, 'בתי קפה')", args: [`d${i}`, date, merchant, amount, FUN] });
+    }
+    await say("פירוט בתי קפה אוקטובר");
+    expect(brain.calls).toEqual([]);
+    expect(tg.sent.at(-1)!.text).toBe(["🧾 פירוט · בתי קפה (פנאי ובילויים) · אוקטובר 2026: 70 ₪", "03.10 · קפה אחד · 48 ₪", "20.10 · קפה שניים · 22 ₪"].join("\n"));
+    await say("פירוט בתי קפה");
+    const year = tg.sent.at(-1)!.text;
+    expect(year.split("\n")[0]).toBe("🧾 פירוט · בתי קפה (פנאי ובילויים) · 2026: 100 ₪");
+    expect(year.indexOf("— אוקטובר 2026: 70 ₪")).toBeLessThan(year.indexOf("— ספטמבר 2026: 30 ₪"));
+    expect(year).toContain("📄 מהגיליון, בלי שמות: 30 ₪"); // September has no stored rows
+    expect(brain.calls).toEqual([]);
+  });
+
+  it("a name that fits several offers buttons; an unknown name says so; a long answer goes on behind 📋 עוד", async () => {
+    const { tg, say, tap } = await setup({}, [], new Map([["2026-10", { [SUPER]: { "קניות בסופר": 1 } }]]));
+    await say("פירוט פ"); // part of several block names
+    expect(tg.sent.at(-1)!.text).toBe("לאיזה מהם התכוונת?");
+    const choices = tg.sent.at(-1)!.buttons!.flat();
+    expect(choices.map((b) => b.text)).toEqual(expect.arrayContaining([SUPER, FUN]));
+    await tap(choices.find((b) => b.text === SUPER)!.data);
+    expect(tg.sent.at(-1)!.text).toBe(`🧾 פירוט · ${SUPER} · 2026: 1 ₪\n\n— אוקטובר 2026: 1 ₪\n▸ קניות בסופר: 1 ₪\n📄 מהגיליון, בלי שמות: 1 ₪`);
+    await say("פירוט קפה"); // a unique label word goes straight to the report
+    expect(tg.sent.at(-1)!.text).toBe(`🧾 ${"בתי קפה"} (${FUN}): אין חיובים ב-2026.`);
+    await say("פירוט שמשון");
+    expect(tg.sent.at(-1)!.text).toMatch(/^לא מצאתי בלוק או שורה בשם "שמשון"/);
+    expect(parts(Array.from({ length: 300 }, (_, i) => `שורה ${i} · ${"x".repeat(20)}`)).length).toBeGreaterThan(1);
   });
 });
 
