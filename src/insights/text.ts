@@ -13,8 +13,12 @@ export function budgetBadge(l: Line): string | null {
   if (l.budget === null || l.diff === null) return null;
   const d = Math.round(l.diff);
   if (l.kind === "savings") return `🟠 ${d < 0 ? `חסר ${shekels(-d)} ליעד` : d > 0 ? `מעל היעד ב-${shekels(d)}` : "בדיוק ביעד"}`;
+  if (l.kind === "income") return d < 0 ? `🔴 חסר ${shekels(-d)}` : d > 0 ? `🟢 מעל ב-${shekels(d)}` : "🟢 בדיוק כצפוי";
   return d > 0 ? `🔴 חריגה ${shekels(d)}` : `🟢 נשאר ${shekels(-d)}`;
 }
+
+/** What a budget is called by kind: the savings target, the expected income, or a budget. */
+const budgetWord = (l: Line) => (l.kind === "savings" ? "יעד" : l.kind === "income" ? "צפוי" : "תקציב");
 
 /** "🔴 +9% מהממוצע" for a total, or "" when there is no average to compare to. */
 function vsAverageBadge(kind: Kind, actual: number, average: number | null): string {
@@ -38,7 +42,11 @@ export function headlineReport(i: MonthInsights, title = "תקציב"): string {
   const spent = totalOf(expenses), inc = income?.actual ?? 0, saved = savings?.actual ?? 0;
   const out = [`📊 ${title} · ${monthName(i.month)}`, `(${averageName(i)})`];
   out.push(`הוצאות: ${shekels(spent)}${vsAverageBadge("expense", spent, averageOf(expenses))}`);
-  if (income && inc !== 0) out.push(`הכנסות: ${shekels(inc)}${vsAverageBadge("income", inc, income.average)}`);
+  if (income && (inc !== 0 || income.budget !== null)) {
+    // "הכנסות: 31,306 ₪ · צפוי 26,000 ₪ 🟢 מעל ב-5,306 ₪" when an expected income is set (spec v7d D6).
+    const expected = budgetBadge(income);
+    out.push(`הכנסות: ${shekels(inc)}${expected ? ` · צפוי ${shekels(income.budget!)} ${expected}` : vsAverageBadge("income", inc, income.average)}`);
+  }
   if (savings && (saved !== 0 || savings.budget !== null)) {
     const target = budgetBadge(savings);
     out.push(`חסכונות: ${shekels(saved)} ${target ? `· יעד ${shekels(savings.budget!)} ${target}` : "🟠"}`);
@@ -76,7 +84,7 @@ export function detailsReport(i: MonthInsights): string {
     // The savings line already starts with 🟠, so its target badge drops its own.
     const badge = icon === "🟠" ? budgetBadge(b)?.replace(/^🟠 /, "") : budgetBadge(b);
     const t = vs(b);
-    out.push(`${icon} ${b.category} ${shekels(b.actual)}${badge ? ` · ${b.kind === "savings" ? "יעד" : "תקציב"} ${shekels(b.budget!)} ${badge}` : ""}${t ? `\n   ${t}` : ""}`);
+    out.push(`${icon} ${b.category} ${shekels(b.actual)}${badge ? ` · ${budgetWord(b)} ${shekels(b.budget!)} ${badge}` : ""}${t ? `\n   ${t}` : ""}`);
     for (const l of labelsOf(b.category)) out.push(`   ↳ ${l.subcategory} ${shekels(l.actual)}${budgetBadge(l) ? ` / ${shekels(l.budget!)} ${budgetBadge(l)}` : ""}`);
   };
   for (const b of i.blocks.filter((x) => x.kind === "expense" && shown(x))) block(b, "•");
@@ -100,7 +108,7 @@ export function answerLine(l: Line): string | null {
     l.vsAverage !== null && `מול הממוצע ${withMark(l.vsAverage)}`,
     l.kind === "income" && l.vsLast !== null && `מול חודש קודם ${arrow(l.vsLast)}`,
     l.vsLastYear !== null && `מול אשתקד ${arrow(l.vsLastYear)}`,
-    badge && `${l.kind === "savings" ? "יעד" : "תקציב"} ${shekels(l.budget!)} ${badge}`,
+    badge && `${budgetWord(l)} ${shekels(l.budget!)} ${badge}`,
   ].filter(Boolean);
   return parts.length ? parts.join(" · ") : null;
 }

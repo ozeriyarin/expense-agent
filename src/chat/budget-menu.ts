@@ -57,7 +57,9 @@ export function yearCommand(text: string): number | null | undefined {
 export function budgetMenu(deps: BudgetMenuDeps) {
   const { db, tg } = deps;
   const buttons: Buttons = [[{ text: "✓ שמור", data: "T:ok" }, { text: "✏️ סכום", data: "T:ed" }, { text: "✗ בטל", data: "T:x" }]];
-  const what = (d: Draft) => `${d.category === SAVINGS ? "יעד חיסכון" : "תקציב"} ${d.subcategory ? `${d.category} / ${d.subcategory}` : d.category}`;
+  const what = (d: Draft) => d.category === INCOME ? "הכנסה צפויה"
+    : `${d.category === SAVINGS ? "יעד חיסכון" : "תקציב"} ${d.subcategory ? `${d.category} / ${d.subcategory}` : d.category}`;
+  const itemName = (category: string) => (category === INCOME ? "הכנסה צפויה" : category === SAVINGS ? "יעד חיסכון" : category);
   // A line that never had a budget starts at the last closed month, so its report shows it at once (spec v7d D5).
   // A change to a line that has one starts at the current month: a closed, approved month keeps its numbers.
   const startMonth = async (category: string, subcategory: string | null) =>
@@ -71,13 +73,13 @@ export function budgetMenu(deps: BudgetMenuDeps) {
 
   const short = (s: string) => (s.length > 14 ? `${s.slice(0, 13)}…` : s);
   const proposalText = (p: Proposal & { fromMonth: string }) => {
-    const lines = p.budgets.map((b, i) => `${i + 1}. ${b.category === SAVINGS ? "יעד חיסכון" : b.category}: ${b.amount ? money(b.amount) : "בלי תקציב"}`);
+    const lines = p.budgets.map((b, i) => `${i + 1}. ${itemName(b.category)}: ${b.amount ? money(b.amount) : "בלי תקציב"}`);
     return [`עוד אין תקציבים. הצעה לפי הממוצע של ${monthRange(p.months[0]!, p.months.at(-1)!)}, מעוגל לעשרות:`, ...lines,
       `✓ שומר את כולם מ${monthName(p.fromMonth)} והלאה. ✏️ משנה אחד (0 = בלי תקציב).`].join("\n");
   };
   const proposalButtons = (p: Proposal): Buttons => {
     const rows: Buttons = [];
-    p.budgets.forEach((b, i) => { if (i % 2 === 0) rows.push([]); rows.at(-1)!.push({ text: `✏️ ${short(b.category)}`, data: `T:pe:${i}` }); });
+    p.budgets.forEach((b, i) => { if (i % 2 === 0) rows.push([]); rows.at(-1)!.push({ text: `✏️ ${short(itemName(b.category))}`, data: `T:pe:${i}` }); });
     rows.push([{ text: "✓ שמור הכול", data: "T:pa" }, { text: "✗ בטל", data: "T:px" }]);
     return rows;
   };
@@ -122,7 +124,7 @@ export function budgetMenu(deps: BudgetMenuDeps) {
       const item = p.budgets[Number(b)];
       if (!item) return;
       await setState(db, chatId, AWAIT_PROPOSAL, { index: Number(b) });
-      await tg.sendMessage(chatId, `${item.category}: כתוב את הסכום החודשי, למשל 3000 (0 = בלי תקציב)`);
+      await tg.sendMessage(chatId, `${itemName(item.category)}: כתוב את הסכום החודשי, למשל 3000 (0 = בלי תקציב)`);
       return;
     }
     const fromMonth = p.fromMonth ?? proposalStart();
@@ -168,7 +170,8 @@ export function budgetMenu(deps: BudgetMenuDeps) {
 
     /** A budget from a message ("תקציב סופר 3000"): checked, then shown with ✓ / ✏️ / ✗. */
     async askSet(chatId: number, it: { category: string | null; subcategory: string | null; amount: number | null }): Promise<void> {
-      if (it.category === INCOME) { await tg.sendMessage(chatId, "להכנסות אין תקציב. ההשוואה שלהן לחודש הקודם ולממוצע מופיעה ב\"תקציב\"."); return; }
+      // Income has one expected amount for the whole block, no label budgets (spec v7d D1).
+      if (it.category === INCOME && it.subcategory?.trim()) { await tg.sendMessage(chatId, "להכנסות קובעים רק סכום צפוי כולל, למשל \"הכנסה צפויה 26000\"."); return; }
       if (!it.category || !CATEGORIES.includes(it.category)) { await tg.sendMessage(chatId, "לאיזה בלוק? למשל \"תקציב סופר 3000\"."); return; }
       if (it.amount === null || !Number.isFinite(it.amount) || it.amount < 0) { await tg.sendMessage(chatId, "לא הבנתי את הסכום. למשל \"תקציב סופר 3000\"."); return; }
       const sub = it.subcategory?.trim() || null;

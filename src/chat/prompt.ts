@@ -56,6 +56,8 @@ Intents:
 - budget_set: they set a monthly budget, or a savings target ("תקציב סופר 3000", "תקציב למסעדות 800", "יעד חיסכון 2000").
   Fill category, amount, and subcategory only when they name one sheet subcategory rather than a whole block.
   A savings target ("יעד חיסכון", "יעד חסכון", "לחסוך 2000 בחודש") is always category "השקעות וחסכונות".
+  An expected income ("הכנסה צפויה 26000", "תקציב הכנסות 26000", "אנחנו מרוויחים 26000 בחודש") is budget_set with
+  category "הכנסות" and no subcategory; asking how much came in is income_query, not this.
 - budget_query: they ask how a month went against the budget ("איך עמדנו בתקציב באוקטובר?"). Fill from and to for that month.
   A short follow-up ("ובדצמבר?", "ולגבי נובמבר?", "ועל קפה?") repeats the "previous question", keeps its intent,
   and changes only what it names. A question that names another kind (spent, came in, saved, balance) is a new

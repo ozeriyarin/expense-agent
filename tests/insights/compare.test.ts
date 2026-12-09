@@ -36,9 +36,9 @@ describe("compareMonth", () => {
     expect(block(FUN)).toMatchObject({ actual: 450, budget: null, diff: null, pct: null, last: 200, vsLast: 250, average: 200 });
   });
 
-  it("savings compare to their target; income gets no budget, only the two comparisons", () => {
+  it("savings compare to their target; income to the expected income (spec v7d D1)", () => {
     expect(block(SAVINGS)).toMatchObject({ kind: "savings", actual: 300, budget: 600, diff: -300, pct: 50 });
-    expect(block(INCOME)).toMatchObject({ kind: "income", actual: 9300, budget: null, diff: null, last: 9600, vsLast: -300, average: 9200, vsAverage: 100 });
+    expect(block(INCOME)).toMatchObject({ kind: "income", actual: 9300, budget: 5000, diff: 4300, last: 9600, vsLast: -300, average: 9200, vsAverage: 100 });
   });
 
   it("a label budget compares that label only, and every income line is listed", () => {

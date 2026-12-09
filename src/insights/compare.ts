@@ -2,7 +2,8 @@ import { CATEGORIES } from "../categorize/taxonomy.js";
 import { INCOME, SAVINGS, sum, type Ledger, type Totals } from "../chat/ledger.js";
 import type { Budget } from "../db/budgets.js";
 
-/** expense: under budget is good; savings: the budget is a target, more is good; income: no budget (spec v7). */
+/** expense: under budget is good; savings: the budget is a target, more is good; income: the block's budget is the
+ * expected income, more is good, its labels have none (spec v7d D1). */
 export type Kind = "expense" | "savings" | "income";
 
 export interface Line {
@@ -58,10 +59,11 @@ export function lastClosedMonth(ledger: Ledger, today: string): string | null {
   return closedMonths(ledger, today).at(-1) ?? null;
 }
 
-/** Starting budgets (spec v7 B6): each expense block's and the savings block's average over the last 3 closed months, to tens. */
+/** Starting budgets (spec v7 B6, v7d D1): the expected income, each expense block and the savings block, each the
+ * average over the last 3 closed months, to tens. */
 export function averageBudgets(ledger: Ledger, today: string): { months: string[]; budgets: Array<{ category: string; amount: number }> } {
   const months = closedMonths(ledger, today).slice(-3);
-  const budgets = months.length === 0 ? [] : CATEGORIES.filter((c) => kindOf(c) !== "income")
+  const budgets = months.length === 0 ? [] : CATEGORIES
     .map((category) => ({ category, amount: Math.round(months.reduce((s, m) => s + sum(ledger.get(m)?.[category]), 0) / months.length / 10) * 10 }))
     .filter((b) => b.amount > 0);
   return { months, budgets };
@@ -74,7 +76,7 @@ function line(category: string, subcategory: string | null, budget: number | nul
   month: Totals | undefined, last: Totals | undefined, prior: Array<Totals | undefined>, yearAgo: Totals | undefined): Line {
   const kind = kindOf(category);
   const actual = pick(month);
-  const b = kind === "income" ? null : budget;
+  const b = kind === "income" && subcategory !== null ? null : budget;
   const lastValue = last ? pick(last) : null;
   const average = prior.length ? round(prior.reduce((s, t) => s + pick(t), 0) / prior.length) : null;
   const lastYear = yearAgo ? pick(yearAgo) : null;

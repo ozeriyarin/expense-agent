@@ -4,7 +4,7 @@ Code tasks are ticked when green; task 7 is done only after the owner's phone ch
 
 - [x] 1. Start month per line (D5): new line from the last closed month, a change from the current month (2026-12-09: `hasBudgetFor` in src/db/budgets.ts; the draft asks per block or label, the proposal keeps the last closed month; 308 tests)
 - [x] 2. "Left to plan" calculation and wording (D2), unit-tested on synthetic budgets (2026-12-09: `planOf` / `leftLine` / `planSum` in src/insights/plan.ts, not shown in any reply yet (task 5); 312 tests)
-- [ ] 3. Expected income: budget_set for income in the prompt and the draft, proposal line, headline income line (D1, D6)
+- [x] 3. Expected income: budget_set for income in the prompt and the draft, proposal line, headline income line (D1, D6) (2026-12-09: income block budget in compare.ts, "צפוי" badge 🟢/🔴, "הכנסה צפויה" draft and proposal line, an income label refused, prompt and help lines; eval cases in task 6; 314 tests)
 - [ ] 4. Savings always in the proposal and the headline (D3)
 - [ ] 5. "נשאר לחלוקה" in the draft, after ✓, under the proposal and in the headline; the "תקציבים" command (D2, D4)
 - [ ] 6. Invented chat eval cases, `eval:chat -- run --repeat 3`, /code-review
