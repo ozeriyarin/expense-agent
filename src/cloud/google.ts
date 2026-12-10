@@ -1,11 +1,10 @@
-import { OAuth2Client } from "google-auth-library";
+import { googleIdTokenChecker, type IdTokenChecker } from "../providers/google-auth.js";
 import type { Task } from "../server/index.js";
 import { checkKey, type Store } from "../store/index.js";
 
-/**
- * Thin Google Cloud adapters over `fetch` (spec v6-deploy, plan step 6): GCS store, Cloud Tasks enqueue,
- * Secret Manager, and the OIDC check for /tasks/*. Every adapter takes its `fetch` so tests never touch the network.
- */
+export type { IdTokenChecker } from "../providers/google-auth.js";
+
+/** Google Cloud adapters over an injected `fetch` (docs/design-notes.md, cloud/google). */
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 /** Returns a bearer access value for Google APIs. */
 export type GoogleAuth = () => Promise<string>;
@@ -126,10 +125,7 @@ export class GcsStore implements Store {
 
 export interface TasksQueue { enqueue(task: Task): Promise<void> }
 
-/**
- * Cloud Tasks (D4): each task POSTs `/tasks/<kind>` on our service with an OIDC token for the invoker account.
- * `serviceUrl` is the Cloud Run URL and also the token's audience, which the verifier checks.
- */
+/** Cloud Tasks (D4): POSTs `/tasks/<kind>` with an OIDC token whose audience is `serviceUrl`. */
 export function cloudTasks(opts: { project: string; location: string; queue: string; serviceUrl: string; invoker: string; auth: GoogleAuth; fetch?: Fetch }): TasksQueue {
   const parent = `projects/${opts.project}/locations/${opts.location}/queues/${opts.queue}`;
   const base = opts.serviceUrl.replace(/\/$/, "");
@@ -156,10 +152,7 @@ export class FakeTasks implements TasksQueue {
   async enqueue(task: Task): Promise<void> { this.queued.push(task); }
 }
 
-/**
- * Secret Manager, the parts the Graph refresh rotation needs (D7, amended 2026-12-06): read the newest with its
- * creation time, add one, destroy an old one. Disabled versions are still billed; destroyed ones are not.
- */
+/** Secret Manager parts the Graph refresh rotation needs (D7; why destroy, not disable: design notes). */
 export interface Secrets {
   /** Value, full version name (`projects/.../secrets/<name>/versions/<n>`) and creation time of the newest version. */
   latest(name: string): Promise<{ value: string; version: string; created: Date }>;
@@ -231,19 +224,11 @@ export class MemorySecrets implements Secrets {
   }
 }
 
-/** What the verifier needs from google-auth-library; tests pass a fake. */
-export interface IdTokenChecker {
-  verifyIdToken(o: { idToken: string; audience: string }): Promise<{ getPayload(): { iss?: string; email?: string; email_verified?: boolean } | undefined }>;
-}
-
 const GOOGLE_ISSUERS = new Set(["https://accounts.google.com", "accounts.google.com"]);
 
-/**
- * D6: a /tasks call is ours only when Google signed the token for our audience, and it names our invoker
- * service account with a verified email. Any error means no.
- */
+/** D6: a /tasks call is ours only if Google signed it for our audience and invoker, verified email; errors mean no. */
 export function oidcVerifier(opts: { audience: string; invoker: string; checker?: IdTokenChecker }): (bearer: string) => Promise<boolean> {
-  const checker = opts.checker ?? new OAuth2Client();
+  const checker = opts.checker ?? googleIdTokenChecker();
   const audience = opts.audience.replace(/\/$/, "");
   return async (bearer) => {
     try {
