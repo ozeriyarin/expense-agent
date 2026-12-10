@@ -28,7 +28,9 @@ Read it first in every session, update Status / Next / Decisions as they change,
   `src/providers/`.
 - The LLM never computes a number; every figure in reports and answers comes from a typed query over the DB.
 - Tests run offline. Every provider has a fake. Never hit the network in tests.
-- Comments: one line, only when intent is not obvious. Design rationale lives in `agent-os/` and `docs/`.
+- Comments: one line, only when intent is not obvious. Design rationale lives in `agent-os/` and `docs/`
+  (`docs/design-notes.md` per module, CLI usage in `docs/cli.md`). This and the vendor-import rule are checked by
+  `scripts/code-rules.mjs` in the pre-commit hook (spec v12).
 - Commit messages: `<type>: <what it does>`; tests green first.
 
 ## Workflow (Agent OS)
