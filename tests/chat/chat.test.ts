@@ -295,6 +295,26 @@ describe("fixing a chat row", () => {
     expect((await db.execute("SELECT COUNT(*) AS n FROM transactions")).rows[0]!["n"]).toBe(1);
   });
 
+  it("two recent rows the words fit: asks which one, and changes only the tapped row (spec v11 S1)", async () => {
+    const { db, brain, tg, say, tap } = await setup({ "קפה 18": coffee, "הקפה זה 22": { intent: "fix", rowId: 2, amount: 22 } });
+    await say("קפה 18");
+    await tap("c:1");
+    await say("קפה 18");
+    await tap("c:2");
+    await say("הקפה זה 22");
+    expect(tg.sent.at(-1)!.text).toBe("איזו שורה?");
+    expect(tg.sent.at(-1)!.buttons!.map((r) => r[0]!.data)).toEqual(["f:3:0", "f:3:1"]); // newest first
+    const calls = brain.calls.length;
+    await tap("f:3:1"); // the older one, not the model's pick
+    expect(brain.calls.length).toBe(calls); // the tap costs no model call
+    expect(tg.sent.at(-1)!.text).toContain("18 ₪ → 22 ₪");
+    await tap("u:4");
+    const amounts = (await db.execute("SELECT id, amount FROM transactions ORDER BY id")).rows.map((r) => [Number(r["id"]), Number(r["amount"])]);
+    expect(amounts).toEqual([[1, 22], [2, 18]]);
+    await tap("f:3:0");
+    expect(tg.edits.at(-1)!.text).toBe("כבר טופל.");
+  });
+
   it("a fix that changes nothing offers ➕ so a new expense is never lost (live test: \"קפה נאמן 18\")", async () => {
     const { db, tg, say, tap } = await setup({ "קפה 18": coffee, "קפה נאמן 18": { intent: "fix", rowId: 1, amount: 18 } });
     await say("קפה 18");

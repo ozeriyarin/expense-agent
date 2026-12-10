@@ -61,6 +61,18 @@ export interface ChatDeps {
 }
 
 
+/** Words of a message that say nothing about which row ("זה", "הוא", amounts). */
+const FIX_STOP = new Set(["זה", "הזה", "הזאת", "זאת", "הוא", "היא", "את", "של", "עם", "על", "לא", "היה", "צריך", "להיות", "בעצם", "תתקן", "תקן", "שנה", "אתמול", "היום", "שקל", "שקלים", "ש\"ח"]);
+const words = (s: string) => s.split(/[^\p{L}"]+/u).filter((w) => w.length >= 2 && !FIX_STOP.has(w));
+/** "הקפה" fits "קפה": a one-letter prefix (ה ו ב ל מ ש) may be dropped. */
+const sameWord = (w: string, d: string) => w === d || (w.length > 2 && "הובלמש".includes(w[0]!) && w.slice(1) === d);
+
+/** Recent chat rows whose description shares a word with the message, newest first (spec v11 S1). */
+export function fittingRows<T extends { description: string }>(text: string, recent: readonly T[]): T[] {
+  const said = words(text);
+  return recent.filter((r) => words(r.description).some((d) => said.some((w) => sameWord(w, d))));
+}
+
 const money = (n: number) => `${n.toLocaleString("he-IL", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ₪`;
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const BLOCK_AMOUNT = /^(\D+?)\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(?:₪|ש["״]ח|שקלים|שקל)?$/;
@@ -161,9 +173,18 @@ export function createChat(deps: ChatDeps) {
   }
 
   interface FixPayload { txnId: number; amount: number | null; date: string | null }
+  /** The "fix" message as the model read it, kept until the owner taps the row it meant (spec v11 S1). */
+  interface FixPickPayload { intent: Intent; text: string; ids: number[] }
 
   /** "הקפה זה 22": change a recent chat row. Shows the change and writes only on the ✓ tap. */
-  async function onFix(chatId: number, user: string, it: Intent, recent: ChatTxn[], text: string): Promise<void> {
+  async function onFix(chatId: number, user: string, it: Intent, recent: ChatTxn[], text: string, picked = false): Promise<void> {
+    // Two recent rows the words fit ("two coffees this week"): ask which one before anything (spec v11 S1).
+    const fits = picked ? [] : fittingRows(text, recent);
+    if (fits.length > 1) {
+      const id = await createPending(deps.db, chatId, user, "fix_pick", { intent: it, text, ids: fits.map((r) => r.id) } satisfies FixPickPayload);
+      await deps.tg.sendMessage(chatId, "איזו שורה?", fits.map((r, i) => [{ text: `${r.date.slice(8, 10)}.${r.date.slice(5, 7)} · ${r.description} · ${money(Math.abs(r.amount))}`, data: `f:${id}:${i}` }]));
+      return;
+    }
     const row = recent.find((r) => r.id === it.rowId) ?? (recent.length === 1 ? recent[0] : undefined);
     const today = deps.today();
     // Safety net: a "fix" that changes nothing may be a new expense the model mistook for a fix. Offer it as one.
@@ -576,6 +597,16 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
         await deps.tg.editMessage(chatId, msgId, rowText(next), confirmButtons(id));
         return;
       }
+    }
+
+    if (p.kind === "fix_pick" && op === "f") {
+      const f = p.payload as unknown as FixPickPayload;
+      await finishPending(deps.db, id);
+      const row = await chatRowById(deps.db, f.ids[Number(b)] ?? -1);
+      if (!row) { await deps.tg.editMessage(chatId, msgId, "השורה הזאת כבר הוסרה."); return; }
+      await deps.tg.editMessage(chatId, msgId, `נבחרה: ${row.description} ${money(Math.abs(row.amount))}, ${row.date}`);
+      await onFix(chatId, user, { ...f.intent, rowId: row.id }, [row], f.text, true);
+      return;
     }
 
     if (p.kind === "fix" && op === "u") {

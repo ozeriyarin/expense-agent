@@ -1,6 +1,6 @@
 import type { Db } from "../db/client.js";
 
-export type PendingKind = "add_row" | "correction" | "fix";
+export type PendingKind = "add_row" | "correction" | "fix" | "fix_pick";
 
 /** Chat memory that expires: returns the value only if it was written within `maxMinutes`. */
 export async function getState<T>(db: Db, chatId: number, key: string, maxMinutes: number): Promise<T | null> {
