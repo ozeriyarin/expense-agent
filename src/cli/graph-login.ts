@@ -1,6 +1,4 @@
-// Usage: npm run graph:login   (GRAPH_CLIENT_ID and EXPENSE_DATA_DIR from the env file or the environment)
-// One-time OneDrive sign-in for the cloud service (spec v6-deploy D7): device code, personal account, app folder only.
-// Creates the app folder and saves the refresh token to a file in EXPENSE_DATA_DIR; the token never goes to the screen.
+// npm run graph:login: one-time OneDrive sign-in (D7), the token never goes to the screen; usage in docs/cli.md
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MemorySecrets } from "../cloud/google.js";

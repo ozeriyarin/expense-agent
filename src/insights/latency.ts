@@ -13,10 +13,7 @@ export function latencyLines(samples: ReadonlyArray<{ name: string; ms: number }
   return [...by.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, ms]) => ({ name, count: ms.length, p50: percentile(ms, 50), p95: percentile(ms, 95) }));
 }
 
-/**
- * Whole chat answers from log lines: the cloud's JSON lines ({"event":"chat.replied","totalMs":…}) and the PC bot's
- * "<time> chat.replied {json}" lines. Other lines are skipped.
- */
+/** Whole chat answers from chat.replied log lines (cloud JSON lines or the PC bot's "<time> chat.replied {json}"). */
 export function repliedSamples(lines: readonly string[]): Array<{ name: string; ms: number }> {
   const out: Array<{ name: string; ms: number }> = [];
   for (const line of lines) {

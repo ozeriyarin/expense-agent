@@ -2,10 +2,7 @@ import { z } from "zod";
 import { CATEGORIES } from "../categorize/taxonomy.js";
 import type { CallRequest } from "../core/types.js";
 
-/**
- * One flat structured output for every intent: nullable fields instead of a union, which structured outputs handle
- * reliably. Code checks the fields each intent needs.
- */
+/** One flat output for every intent (nullable fields, not a union); code checks the fields each intent needs. */
 export const intentSchema = z.object({
   intent: z.enum(["add_row", "fix", "correction", "spending_query", "income_query", "balance_query", "savings_query", "budget_set", "budget_query", "other"]),
   /** fix: the id of the recent chat row the message changes, from the "recent rows" list. */

@@ -96,11 +96,7 @@ function settlementQuestion(t: Transaction, totals: StatementTotal[], cardRows: 
   };
 }
 
-/**
- * Decisions 2026-11-10: card settlements in the bank export are transfers; pending rows that match a posted row are
- * dropped (the rest stay, provisional); same-day same-amount duplicates are kept and flagged, never dropped silently.
- * A settlement-looking debit that matches no statement total stays excluded and raises a question for Yarin.
- */
+/** Settlements, pending rows, duplicates and unmatched settlements per decisions 2026-11-10 (see design notes). */
 export function dedup<T extends SourcedTransaction>(transactions: readonly T[], options: DedupOptions = {}): DedupResult & { rows: Array<DedupedTransaction & T> } {
   const totals = options.statementTotals ?? [];
   const cardRows = transactions.filter((t) => t.source !== "hapoalim_account");
@@ -108,8 +104,7 @@ export function dedup<T extends SourcedTransaction>(transactions: readonly T[], 
   const posted = new Set<string>();
   for (const t of transactions) if (t.kind !== "pending") posted.add(key(t));
 
-  // Exports follow the billing date (מועד חיוב), so neighbouring files share statements: the same line in a second
-  // file is one transaction (decision 2026-12-03). Repeats inside one file are real and stay, flagged below.
+  // The same line in a second file is one transaction; repeats inside one file are real (decision 2026-12-03).
   const firstFileOf = new Map<string, string>();
   for (const t of transactions) if (t.file !== undefined && !firstFileOf.has(lineKey(t))) firstFileOf.set(lineKey(t), t.file);
 

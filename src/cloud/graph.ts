@@ -1,12 +1,7 @@
 import { checkKey, type Store } from "../store/index.js";
 import type { Fetch, Secrets } from "./google.js";
 
-/**
- * OneDrive app folder through Microsoft Graph (spec v6-deploy D7, D8). Personal accounts, public client, delegated
- * `Files.ReadWrite.AppFolder` + `offline_access`. Refresh tokens live 90 days and each refresh returns a new one; old
- * ones stay valid (identity-platform docs, checked 2026-12-06), so the newest is saved to Secret Manager only when the
- * stored one is a week old, and the old version is destroyed (disabled versions are still billed).
- */
+/** OneDrive app folder through Microsoft Graph (spec v6-deploy D7, D8); token rotation in docs/design-notes.md. */
 export const GRAPH_SCOPE = "Files.ReadWrite.AppFolder offline_access";
 const LOGIN = "https://login.microsoftonline.com/consumers/oauth2/v2.0";
 const APPROOT = "https://graph.microsoft.com/v1.0/me/drive/special/approot";
@@ -192,10 +187,7 @@ export class GraphStore implements Store {
   }
 }
 
-/**
- * `npm run graph:login`: the device-code sign-in, run once on the PC. Prints Microsoft's "go to … and enter code …"
- * message and returns the refresh token once the owner has signed in.
- */
+/** `npm run graph:login`: the one-time device-code sign-in on the PC; returns the refresh token once signed in. */
 export async function deviceLogin(o: { clientId: string; print: (message: string) => void; fetch?: Fetch; sleep?: (ms: number) => Promise<void>; now?: () => number }): Promise<string> {
   const f = o.fetch ?? fetch;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));

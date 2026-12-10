@@ -1,10 +1,7 @@
 import { merchantKeys, type Direction, type MerchantKey, type Neighbour } from "../db/merchant-vectors.js";
 import type { TruthRow } from "./truth.js";
 
-/**
- * Threshold study for merchant vectors (spec v10 E4). Leave one month out: each month's merchants that no other month
- * has (the ones the exact lookup cannot file) are matched against the merchants of the other months only.
- */
+/** Threshold study for merchant vectors (spec v10 E4): leave one month out, its new merchants vs the other months. */
 export interface StudyCase {
   month: string;
   query: MerchantKey;

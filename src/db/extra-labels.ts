@@ -1,10 +1,7 @@
 import type { Taxonomy } from "../categorize/taxonomy.js";
 import type { Db } from "./client.js";
 
-/**
- * Labels made with ➕ שורה חדשה before their month closes (spec v6-deploy D10). Stored so a restart keeps them in the
- * menus; ✓ on the month clears them, because from then on the sheet has the row and the taxonomy reads it there.
- */
+/** Labels made with ➕ שורה חדשה before their month closes, kept across restarts; ✓ on the month clears them (D10). */
 export interface ExtraLabel { category: string; label: string; month: string; createdBy: string }
 
 /** Saves the label under the month of the row whose question it answered. */

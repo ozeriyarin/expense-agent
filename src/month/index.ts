@@ -57,10 +57,7 @@ export interface MonthResult {
   checks?: CheckResult[];
 }
 
-/**
- * The month a row closes in: its date, except an installment of an earlier purchase, which belongs to the month
- * before its billing date (the statement that charges it closes that month), as in the November run.
- */
+/** The month a row closes in: its date, but an installment belongs to the month before its billing date. */
 export function monthOf(t: { date: string; kind: string; billingDate: string | null }): string {
   if (t.kind !== "installment" || !t.billingDate) return t.date.slice(0, 7);
   const [y, m] = t.billingDate.slice(0, 7).split("-").map(Number) as [number, number];
@@ -136,12 +133,7 @@ const CANDIDATE_SQL = `SELECT id, date, merchant, amount, kind FROM transactions
 const INCOME = "הכנסות";
 const BIT_WORDS = /bit|ביט|paybox|פייבוקס|פיי בוקס/i;
 
-/**
- * Chat rows against the month's bank and card files (decision 2026-12-03, "exact = merge, near = ask"):
- * one file row with the same amount within 5 days merges by itself (the file row stays and takes the chat label);
- * a near amount, or more than one exact match, becomes a "same payment?" question; no file row at all becomes a
- * "keep or remove" question (paid by the partner or from an account we do not import). Cash rows are info only and never reach here.
- */
+/** Chat rows against the month's bank and card files (decision 2026-12-03: "exact = merge, near = ask"). */
 export async function mergeChatRows(db: Db, month: string): Promise<ChatMergeResult> {
   const chat = await db.execute({
     sql: `SELECT id, date, amount, account FROM transactions t
@@ -175,19 +167,14 @@ export async function mergeChatRows(db: Db, month: string): Promise<ChatMergeRes
   return result;
 }
 
-/**
- * Months the owner already filed answer a merchant before any model or question (decision 2026-12-03): the exact
- * merchant name with one label in the filled months, or the same merchant and amount when he used several labels.
- * Rows with an open category question are filed too and their question closes as answered by history.
- */
+/** Files rows from months the owner already filed, before any model or question (decision 2026-12-03). */
 export async function fileFromHistory(db: Db, month: string, examples: readonly Example[]): Promise<number> {
   const byMerchant = new Map<string, Example[]>();
   for (const e of examples) byMerchant.set(normLabel(e.merchant), [...(byMerchant.get(normLabel(e.merchant)) ?? []), e]);
   let filed = 0;
   for (const r of await loadMonthRows(db, month)) {
     if (r.excluded || r.category || String(r.source) === "chat") continue;
-    // Same direction only (decision 2026-12-06): money in takes an income label, money out an expense label. August
-    // 2026's 19,000 loan from a fund otherwise took the fund's monthly-charge label as a negative expense.
+    // Same direction only (decision 2026-12-06): money in takes an income label, money out an expense label.
     const moneyIn = r.amount < 0;
     const known = (byMerchant.get(normLabel(r.merchant)) ?? []).filter((e) => (e.category === INCOME) === moneyIn);
     // The direction is settled above; the amount match compares sizes (sheet-made examples carry income as positive).
@@ -248,8 +235,7 @@ export function reviewKeyOf(workbook: string, month: string): string {
 
 export function approvalText(month: string, lines: readonly Line[], placements: readonly Placement[], newMerchants: readonly string[]): string {
   const b = balanceOf(totalsOf(lines));
-  // Filling an empty "רשמו ... בלחיצה" slot changes nothing of the owner's, so it is only counted; replacing a real
-  // label is the one thing to check, so each one is listed (Yarin 2026-12-06: the long list hid the one rename).
+  // Filled empty slots are only counted; each replaced real label is listed (owner, 2026-12-06).
   const changed = placements.filter((p) => p.how !== "existing");
   const renamed = changed.filter((p) => p.previousLabel !== null && !FREE.test(p.previousLabel));
   const filled = changed.length - renamed.length;
@@ -356,11 +342,7 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   return { stage: "review", message: `${text}\n\nreview copy: ${deps.books.where(reviewPath)}`, checks: gate.checks };
 }
 
-/**
- * An approved month's file rows with their final labels: the owner checked them, so they join the set that feeds the
- * past-months lookup, the model's examples and the eval (decision 2026-12-03; the latest 12 months, older archived).
- * Chat rows are left out: their text is the owner's, not a merchant name the files will show again.
- */
+/** An approved month's file rows with final labels, for history, examples and eval (decision 2026-12-03); no chat rows. */
 export async function truthOf(db: Db, month: string): Promise<TruthRow[]> {
   return (await loadMonthRows(db, month))
     .filter((r) => String(r.source) !== "chat" && outcomeOf(r)?.kind === "written")
@@ -377,14 +359,10 @@ export interface ApproveDeps {
   log?: (event: string, data: Record<string, unknown>) => void;
 }
 
-/**
- * ✓ in Telegram: back up the original, write this month's sheet into it, and add the month to the eval set in the DB.
- * Refuses unless the run is at review.
- */
+/** ✓ in Telegram: back up, write this month's sheet, add the month to the eval set; only when the run is at review. */
 export async function approveMonth(db: Db, month: string, deps: ApproveDeps, today: string): Promise<string> {
   const run = await getRun(db, month);
-  // Runs reviewed before the store kept an absolute path; such a key is refused by the store and counts as missing.
-  // Only that refusal counts as missing; OneDrive or disk errors go up so the reply names the real problem.
+  // Only a "bad store key" refusal (old absolute review path) counts as missing; other errors go up.
   const hasReview = run?.reviewPath
     ? await deps.books.exists(run.reviewPath).catch((e: unknown) => { if (/bad store key/.test(String(e))) return false; throw e; })
     : false;
@@ -392,8 +370,7 @@ export async function approveMonth(db: Db, month: string, deps: ApproveDeps, tod
   const workbook = bookFor(deps.workbook, month);
   const current = await deps.books.read(workbook);
   await deps.backups.write(`workbook-before-${month}-${today}.xlsx`, current);
-  // Only this month's cells go into the workbook as it is now, so months approved in any order keep each other
-  // (decision 2026-12-06). A run reviewed before the edits were kept falls back to the whole review copy.
+  // Only this month's cells go in (decision 2026-12-06); runs without stored edits copy the whole review file.
   if (run.edits) await deps.books.write(workbook, editWorkbookCells(current, sheetNameOf(month), run.edits));
   else await deps.books.copy(run.reviewPath, workbook);
   await saveEvalMonth(db, month, await truthOf(db, month));

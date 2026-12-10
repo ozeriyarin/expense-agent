@@ -8,10 +8,7 @@ export interface BatchOptions {
   signal?: AbortSignal;
   tracer?: Tracer;
   onProgress?: (done: number, total: number) => void;
-  /**
-   * Run the first batch alone, then the rest in parallel. With prompt caching, parallel first calls each write the
-   * cache (the eval measured 35% hits cold); one warm-up call lets every later call read it.
-   */
+  /** Run the first batch alone so it writes the prompt cache, then the rest in parallel. */
   warmup?: boolean;
 }
 

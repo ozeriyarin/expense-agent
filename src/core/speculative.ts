@@ -10,10 +10,7 @@ export interface SpeculateOptions<T> {
   signal?: AbortSignal;
 }
 
-/**
- * Speculative guard: start the guard and the main call together. A rejecting guard aborts the main call and
- * throws GuardRejectedError; nothing is committed. A passing guard returns the main result after `commit`.
- */
+/** Guard and main call run together; a rejecting guard aborts main and throws GuardRejectedError, no commit. */
 export async function speculate<T>(options: SpeculateOptions<T>): Promise<T> {
   const controller = new AbortController();
   options.signal?.addEventListener("abort", () => controller.abort(options.signal?.reason), { once: true });

@@ -1,7 +1,4 @@
-// Usage (EXPENSE_DATA_DIR and WORKBOOK_PATH from the env file or the environment):
-//   npm run eval                                   estimate + prompt preview, no model call
-//   npm run eval -- build <YYYY-MM> <exportsDir>   owner-confirmed rows of one month from the workbook + exports
-//   npm run eval -- run --max-usd <usd>            the real matrix run (spends money; refused above the cap)
+// npm run eval: usage in docs/cli.md
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as XLSX from "xlsx";

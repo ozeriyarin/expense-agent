@@ -21,10 +21,7 @@ export interface Example {
   subcategory: string;
 }
 
-/**
- * Stable instructions. Nothing volatile (dates, run ids, counts) is allowed here or in the cached block,
- * so the prefix is byte-identical across batches and months and prompt caching can reuse it.
- */
+/** Stable instructions: nothing volatile here or in the cached block, so prompt caching can reuse the prefix. */
 export const SYSTEM = `You categorize household bank and credit card transactions of an Israeli family into the rows of their monthly budget sheet.
 
 Each input row has: id, date (YYYY-MM-DD), merchant (as printed by the bank, often Hebrew, sometimes truncated), amount in ILS, kind, source.
@@ -44,10 +41,7 @@ Rules:
 - When the merchant name gives no real clue, give your best guess with a low confidence. Never invent certainty.
 - Return only the structured output.`;
 
-/**
- * Instructions when rows carry "similar" hints (spec v10 E3a). Hints are off in month runs since the 2026-12-10 eval
- * (Haiku label 61.9% without, about 59% with), so the usual prompt stays byte-identical to before v10.
- */
+/** Instructions when rows carry "similar" hints (spec v10 E3a); hints are off in month runs since 2026-12-10. */
 export const SYSTEM_WITH_HINTS = SYSTEM.replace(
   "- When the merchant name gives no real clue",
   "- A row may carry \"similar\": confirmed merchants whose names are spelled closest to it, with their labels. Treat them as a hint only: a close name can be another branch of the same business, or a different business or purpose.\n- When the merchant name gives no real clue",

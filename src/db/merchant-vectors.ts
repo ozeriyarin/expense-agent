@@ -49,10 +49,7 @@ export function merchantKeys(rows: readonly TruthRow[]): MerchantKey[] {
 
 const vec = (v: readonly number[]) => JSON.stringify(v);
 
-/**
- * Adds the merchants that have no vector yet (one embed call per 128 names) and refreshes the label of the others
- * with no call. Returns how many were added and updated.
- */
+/** Embeds merchants with no vector yet and refreshes the others' labels with no call; returns added/updated. */
 export async function syncMerchantVectors(db: Db, embedder: Embedder, rows: readonly TruthRow[]): Promise<{ added: number; updated: number }> {
   const keys = merchantKeys(rows);
   const have = new Set((await db.execute("SELECT merchant, direction FROM merchant_vectors")).rows.map((r) => `${r["merchant"]}\u0000${r["direction"]}`));
@@ -80,10 +77,7 @@ export const HINT_MIN = 0.85;
 
 export const hintKey = (merchant: string, direction: Direction) => `${normLabel(merchant)}\u0000${direction}`;
 
-/**
- * Up to k "name -> block / label" hints per merchant (one embed call for all names), keyed by `hintKey`. Merchants
- * with no neighbour at `min` or more get none. `except` leaves known merchants out (the eval's test merchants).
- */
+/** Up to k "name -> block / label" hints per merchant keyed by `hintKey`; none below `min`; `except` skips merchants. */
 export async function similarHints(
   db: Db, embedder: Embedder, queries: ReadonlyArray<{ merchant: string; direction: Direction }>,
   options: { min?: number; k?: number; except?: ReadonlySet<string> } = {},
@@ -100,11 +94,7 @@ export async function similarHints(
   return out;
 }
 
-/**
- * The k nearest known merchants of one direction, closest first. `except` leaves a merchant out (the study asks each
- * month against the others). An exact scan, not `vector_top_k`: the index returns the nearest of both directions, so
- * the few income merchants could get no neighbour at all; a few hundred vectors scan in milliseconds.
- */
+/** The k nearest known merchants of one direction, closest first; an exact scan, not `vector_top_k` (one direction). */
 export async function nearestMerchants(db: Db, vector: readonly number[], direction: Direction, k = 3, except: ReadonlySet<string> = new Set()): Promise<Neighbour[]> {
   const r = await db.execute({
     sql: `SELECT merchant, name, category, subcategory, labels, 1 - vector_distance_cos(vec, vector32(?)) AS similarity

@@ -1,7 +1,4 @@
-/**
- * Thin adapter over the Telegram Bot API (decision 2026-12-03: plain fetch, no bot library).
- * Only the calls the chat path needs. The token never appears in errors or logs.
- */
+// Thin Telegram Bot API adapter over fetch (decision 2026-12-03); the token never appears in errors or logs.
 
 export interface TgUser {
   id: number;

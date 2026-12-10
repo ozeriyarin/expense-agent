@@ -36,11 +36,7 @@ async function storedCharges(db: Db, month: string, category: string, label: str
   return out;
 }
 
-/**
- * A block or one label in a month. A closed month (in the ledger) trusts the sheet: its rows are listed when they add
- * up to the sheet, listed with the sheet's total when they do not, and the sheet's cell amounts stand in when none are
- * stored. A month not closed yet lists the stored rows only.
- */
+/** A block or one label in a month; a closed month trusts the sheet's totals, an open one lists stored rows only. */
 export async function monthDetail(db: Db, ledger: Ledger, terms: Map<string, Terms>, month: string, category: string, label: string | null): Promise<MonthDetail> {
   const stored = await storedCharges(db, month, category, label);
   const sheet = ledger.get(month)?.[category];

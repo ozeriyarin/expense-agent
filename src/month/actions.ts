@@ -13,10 +13,7 @@ import { newYearBook } from "../export/new-year.js";
 import { bookFor } from "../store/workbooks.js";
 import type { Embedder } from "../providers/voyage.js";
 
-/**
- * ▶ run, ✓ approve and the reminder on the 1st, shared by the PC bot (called in place) and the cloud server (called
- * from a Cloud Tasks / Scheduler request), so both run the same code (spec v6-deploy D4, D5).
- */
+/** ▶ run, ✓ approve and the reminder on the 1st, shared by the PC bot and the cloud server (spec v6-deploy D4, D5). */
 export interface MonthActionDeps {
   db: Db;
   core: Core;

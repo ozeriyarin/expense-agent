@@ -71,10 +71,7 @@ export class StdoutRedactingExporter implements SpanExporter {
   async shutdown(): Promise<void> {}
 }
 
-/**
- * The tracer the CLIs use. TRACE_SINK: `stdout` (cloud), `jsonl` (files under `<dataDir>/traces`), `none`.
- * Unset: jsonl when a data folder is known, else none (decision 2026-11-10: traces exported locally, redacted).
- */
+/** The CLIs' tracer: TRACE_SINK stdout | jsonl | none; unset means jsonl with a data folder (decision 2026-11-10). */
 export function tracerFromEnv(env: Record<string, string | undefined> = process.env, dataDir = env["EXPENSE_DATA_DIR"]): Tracer {
   const sink = env["TRACE_SINK"] || (dataDir ? "jsonl" : "none");
   if (sink === "stdout") return createTracer(new StdoutRedactingExporter());

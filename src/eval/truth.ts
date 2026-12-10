@@ -78,11 +78,7 @@ export interface TruthReport {
 
 const close = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
-/**
- * Matches each formula component to one transaction of the month with the same sheet value. A component is taken only
- * when all its candidates share one merchant, or exactly one of them is already matched to the same line; repeated
- * until nothing changes, so the truth never rests on a guess.
- */
+/** Matches each formula component to one same-value transaction, only when unambiguous, until nothing changes. */
 export function matchTruth(month: string, rows: readonly Transaction[], lines: readonly SheetLine[]): TruthReport {
   const comps = lines.flatMap((line) => line.components.map((value) => ({ line, value })));
   const used = new Set<Transaction>();

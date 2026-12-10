@@ -1,6 +1,4 @@
-// Usage: npm run migrate:data   (EXPENSE_DATA_DIR and DATABASE_URL from the env file or the environment)
-// Copies the eval set (eval/*.jsonl, eval/archive/*.jsonl) and the label aliases (seed/label-aliases.csv) into the DB
-// (spec v6-deploy D2). Safe to run again: a month is replaced, an alias is overwritten. The files are left as they are.
+// npm run migrate:data: eval set and label aliases into the DB (D2), safe to rerun; usage in docs/cli.md
 import { join } from "node:path";
 import { openDb } from "../db/client.js";
 import { saveAliases } from "../db/aliases.js";

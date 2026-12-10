@@ -48,10 +48,7 @@ export async function recentChatRows(db: Db, user: string, limit = 5, days = 14)
   return r.rows.map((row) => chatTxn(row as Record<string, unknown>));
 }
 
-/**
- * Cash in chat is kept for the owner's information only: the ATM withdrawal in the files is the expense
- * (decision 2026-12-03), so a cash row is stored excluded with this reason and never reaches a total or the sheet.
- */
+/** Chat cash rows are stored excluded with this reason: the ATM withdrawal is the expense (decision 2026-12-03). */
 export const CASH_INFO = "cash_info_only";
 /** Chat rows the owner can still see and edit: counted ones and cash rows kept for information. */
 const LIVE = `(excluded = 0 OR excluded_reason = '${CASH_INFO}')`;
@@ -142,10 +139,7 @@ export interface Candidate {
   closed?: boolean;
 }
 
-/**
- * Where a correction looks back from (spec v11 S3, owner's option a): the start of the oldest month with rows that
- * is not closed (✓), and never less than `days` days.
- */
+/** Correction lookback: start of the oldest open month with rows, never under `days` days (spec v11 S3). */
 export async function correctionStart(db: Db, today: string, days = 60): Promise<string> {
   const r = await db.execute(`SELECT MIN(substr(t.date, 1, 7)) AS m FROM transactions t
     WHERE t.excluded = 0 AND NOT EXISTS (SELECT 1 FROM month_runs m WHERE m.month = substr(t.date, 1, 7) AND m.stage = 'done')`);

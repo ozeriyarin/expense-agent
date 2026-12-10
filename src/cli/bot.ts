@@ -1,5 +1,4 @@
-// Usage: npm run bot [-- --take-over]   (long polling; no open port; --take-over removes the cloud webhook first). Env: TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS ("id:name,id:name"),
-// EXPENSE_DATA_DIR, WORKBOOK_PATH (+ TAXONOMY_WORKBOOKS), DATABASE_URL, ANTHROPIC_API_KEY. Ctrl+C stops it.
+// npm run bot: usage in docs/cli.md
 import { join } from "node:path";
 import { cachedBlock } from "../categorize/prompt.js";
 import { createChat, israelToday } from "../chat/index.js";

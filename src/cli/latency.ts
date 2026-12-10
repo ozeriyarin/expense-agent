@@ -1,7 +1,4 @@
-// Speed report (spec v11 S4). No API call.
-//   npm run latency                       model calls per step from call_log, last 7 and 30 days
-//   npm run latency -- --logs <file>      also whole chat answers from saved bot logs, e.g. from the cloud:
-//     gcloud logging read 'jsonPayload.event="chat.replied"' --freshness 30d --format json > replied.json
+// npm run latency: speed report (spec v11 S4), no API call; usage in docs/cli.md
 import { readFileSync } from "node:fs";
 import { openDb } from "../db/client.js";
 import { formatLatency, latencyLines, repliedSamples } from "../insights/latency.js";

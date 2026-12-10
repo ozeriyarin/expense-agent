@@ -3,14 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { Db } from "../db/client.js";
 import type { TelegramApi, TgUpdate } from "../telegram/api.js";
 
-/**
- * The cloud entry (spec v6-deploy D3-D6, D12): one Cloud Run service, no framework.
- *   POST /telegram        Telegram webhook; secret header checked, each update_id handled once, chat handled in the request
- *   POST /tasks/month     Cloud Tasks: run the month for a chat (▶)
- *   POST /tasks/approve   Cloud Tasks: approve the month (✓)
- *   POST /tasks/remind    Cloud Scheduler: the reminder on the 1st
- * Every /tasks call needs a Google OIDC token; anything else is 404.
- */
+// The cloud entry (spec v6-deploy D3-D6, D12): routes are listed in docs/design-notes.md.
 export interface ServerRequest { method: string; path: string; headers: Record<string, string | undefined>; body: string }
 export interface ServerResponse { status: number; body: string }
 

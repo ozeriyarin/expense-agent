@@ -1,5 +1,4 @@
-// Usage: npm run questions                      list open questions
-//        npm run questions -- <id> <answer> [note]   answer one (options are listed with each question)
+// npm run questions: usage in docs/cli.md
 import { openDb } from "../db/client.js";
 import { answerQuestion, listOpenQuestions } from "../db/questions.js";
 

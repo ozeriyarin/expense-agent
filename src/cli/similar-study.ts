@@ -1,6 +1,4 @@
-// Threshold study for merchant vectors (spec v10 E4); no API call, reads the vectors `npm run embed` stored.
-//   npm run study:similar     counts per threshold to evals/results/<date>-v10-similar-study.md (no merchant names);
-//                             the near and wrong pairs with names go to eval-private/ (git-ignored)
+// npm run study:similar: merchant-vector threshold study (spec v10 E4), no API call; usage in docs/cli.md
 import { mkdirSync, writeFileSync } from "node:fs";
 import { openDb } from "../db/client.js";
 import { nearestMerchants } from "../db/merchant-vectors.js";

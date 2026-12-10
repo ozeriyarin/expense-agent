@@ -1,5 +1,4 @@
-// Usage: npm run rules -- seed   (once: copies the private merchant-map CSV into the rules table)
-//        npm run rules            (lists the active rules count by author)
+// npm run rules: usage in docs/cli.md
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { openDb } from "../db/client.js";

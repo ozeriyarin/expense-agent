@@ -1,7 +1,4 @@
-// Usage (API keys from the env file; spend goes to call_log so the monthly cap counts it):
-//   npm run eval:chat                                       estimate only, no model call
-//   npm run eval:chat -- run --max-usd <usd> [--repeat N] [--down anthropic] [--tag <name>]
-// Writes evals/results/<tag>.md and .json; exit 0 all passed, 2 some flaky, 1 any failed.
+// npm run eval:chat: usage in docs/cli.md
 import { mkdirSync, writeFileSync } from "node:fs";
 import { cachedBlock } from "../categorize/prompt.js";
 import { CHAT_SYSTEM, GUARD_SYSTEM } from "../chat/prompt.js";

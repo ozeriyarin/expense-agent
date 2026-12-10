@@ -2,10 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFile, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 
-/**
- * Where files live (spec v6-deploy D1): a local folder on the PC, a GCS bucket or the OneDrive app folder in the cloud.
- * Keys are relative, `/`-separated paths such as `2026-11/card.xlsx`; a key never leaves its store.
- */
+/** Where files live (spec v6-deploy D1); keys are relative `/` paths like `2026-11/card.xlsx` and never leave the store. */
 export interface Store {
   read(key: string): Promise<Uint8Array>;
   write(key: string, bytes: Uint8Array): Promise<void>;

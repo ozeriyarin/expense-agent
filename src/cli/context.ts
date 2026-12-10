@@ -39,10 +39,7 @@ export function allowedUsers(): Map<number, string> {
   );
 }
 
-/**
- * The model core for the bot and the cloud service. The cap is per calendar month (spec v6 D9): every call is logged
- * in call_log and the month's total is read back before each call, so a restart or another process cannot reset it.
- */
+/** The model core for the bot and the cloud service; the monthly cap is read back from call_log (spec v6 D9). */
 export async function appCore(db: Db): Promise<Core> {
   const providers: Partial<Record<ProviderName, Provider>> = { anthropic: new AnthropicProvider() };
   if (process.env["GEMINI_API_KEY"]) providers.gemini = new GeminiProvider();

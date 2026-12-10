@@ -43,10 +43,7 @@ export interface Placement {
   total: number;
 }
 
-/**
- * A line that found no row: its block is full. The owner chooses (decision 2026-12-06): `replace:<label>` gives up a row
- * with no money this month, `merge:<label>` adds the amounts to another row of the block.
- */
+/** A line whose block is full; the owner picks `replace:<label>` or `merge:<label>` (decision 2026-12-06). */
 export interface SlotNeed {
   category: string;
   subcategory: string;
@@ -74,13 +71,7 @@ export function formulaOf(amounts: number[]): string {
     .join("");
 }
 
-/**
- * Chooses a row for every line of one month (decisions 2026-11-10 and 2026-12-01):
- * 1. a row whose label already matches; 2. the row where the reference month (October) had that label, if that row
- * is unused here; 3. the first free "רשמו ... בלחיצה" or empty slot; 4. the owner's choice for a full block (a row
- * to give up, or a row to add the amounts to); without one the line is returned as a need and nothing is written.
- * Rows with a value are never touched. Returns the cell edits and a report of every placement and rename.
- */
+/** Chooses a row for every line of one month, never touching rows with a value (decisions 2026-11-10, 2026-12-01). */
 export function planMonth(sheet: SheetSnapshot, lines: Line[], reference: SheetSnapshot = {}, choices: SlotChoices = {}): { edits: CellEdit[]; placements: Placement[]; needs: SlotNeed[] } {
   const edits: CellEdit[] = [];
   const placements: Placement[] = [];

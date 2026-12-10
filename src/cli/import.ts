@@ -1,4 +1,4 @@
-// Usage: npx tsx src/cli/import.ts <file.xlsx ...>   (DATABASE_URL from .env or the environment)
+// npm run import: usage in docs/cli.md
 import { openDb } from "../db/client.js";
 import { importFiles } from "../db/import.js";
 

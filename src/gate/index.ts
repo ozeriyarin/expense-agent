@@ -2,11 +2,7 @@ import type { DedupedTransaction } from "../dedup/index.js";
 import type { Placement } from "../export/month-sheet.js";
 import type { ParseResult, Transaction } from "../parsers/types.js";
 
-/**
- * Completeness gate (decision 2026-12-03): nothing is written to the workbook until every check passes or its
- * failure is marked explained by the owner. Pure code, no model calls. Details name source, account and row numbers;
- * they are shown to the owner and never logged.
- */
+// Completeness gate (decision 2026-12-03): pure checks; details go to the owner, never to logs.
 
 /** What happened to one parsed row of the month. Every in-month row needs exactly one. */
 export type Outcome =
@@ -89,8 +85,7 @@ function statementChecks(files: ParseResult[]): CheckResult[] {
       const id = `statement:${f.source}:${f.account}`;
       const title = `${f.source} ${f.account}: rows add up to the statement total`;
       if (f.statementTotal === null) return { id, title, status: "not_available", details: ["this export prints no total"] };
-      // The bank card's "previous charges" total covers every row of the file, off-cycle ones included (July 2026: a
-      // tax-free refund billed on the 10th sits inside the 2 August total); the other exports total one billing date.
+      // The bank card's total covers every row in the file; the other exports total one billing date.
       const billing = f.source === "hapoalim_card" ? null : mainBillingDate(f.transactions);
       const rows = f.transactions.filter((t) => t.currency === "ILS" && (billing === null || t.billingDate === billing));
       const sum = round(rows.reduce((s, t) => s + t.amount, 0));

@@ -5,12 +5,7 @@ import { mergeExtraLabels, type ExtraLabel } from "../db/extra-labels.js";
 import { HEBREW_MONTHS, snapshotOf } from "../eval/truth.js";
 import type { Store } from "./index.js";
 
-/**
- * The workbooks in memory (spec v6-deploy D8): every year's book is read once, its labels and month totals kept with
- * the file's eTag; `refresh()` asks each store for the eTag (one small call per book) and re-reads only on a change,
- * e.g. after the owner edited the sheet in Excel. Same code on the PC (local files) and in the cloud (OneDrive).
- * `ledger` and `taxonomy` are updated in place, so the chat and the month actions keep the same objects.
- */
+// The workbooks in memory (spec v6-deploy D8): re-read only on an eTag change; ledger and taxonomy update in place.
 export interface BookRef { store: Store; key: string }
 
 /** A book's year is the first 20xx in its file name ("הוצאות והכנסות 2026.xlsx"); without one it gives labels only. */

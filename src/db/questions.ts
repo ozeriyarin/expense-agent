@@ -25,19 +25,13 @@ export async function openQuestionCount(db: Db): Promise<number> {
   return Number(r.rows[0]?.["n"] ?? 0);
 }
 
-/**
- * Kinds whose rows go somewhere different each time (a Bit transfer to a friend, a cheque): asked per row and never
- * turned into a merchant rule. Every other kind is asked once per merchant (decision 2026-12-03).
- */
+/** Kinds asked per row and never made a merchant rule; other kinds are asked once per merchant (decision 2026-12-03). */
 const PER_ROW_KINDS = "('bit', 'transfer', 'check', 'cash_withdrawal', 'unknown')";
 const INCOME = "הכנסות";
 
 export interface Sibling { questionId: number; txnId: number; date: string; amount: number }
 
-/**
- * The name a learned rule and a question group use (decision 2026-12-06): foreign charges read "TOWN ~OPERATOR"
- * ("ELEFSINA ~OLYMPIA ODOS SA"), so the part after "~" is the merchant and every town of it matches; other names stay whole.
- */
+/** Rule and question-group name: the part after "~" in "TOWN ~OPERATOR", else the whole name (decision 2026-12-06). */
 export function ruleNameOf(merchant: string): string {
   const at = merchant.indexOf("~");
   const after = at >= 0 ? merchant.slice(at + 1).trim() : "";
@@ -61,11 +55,7 @@ export async function questionGroup(db: Db, id: number): Promise<Sibling[]> {
   return r.rows.map((x) => ({ questionId: Number(x["id"]), txnId: Number(x["txn_id"]), date: String(x["date"]), amount: Number(x["amount"]) }));
 }
 
-/**
- * The owner's label for a category question: every row of the group gets it, every question of the group closes, and
- * a merchant rule is saved so the merchant is not asked again (decision 2026-12-03: every correction becomes a rule).
- * Per-row kinds get no rule; neither does a direction the rule could not cover (a refund labelled as an expense).
- */
+/** Labels and closes the question group and saves a merchant rule, but not for per-row kinds or a refund (2026-12-03). */
 async function fileGroup(db: Db, id: number, category: string, subcategory: string, answer: string, note: string | null): Promise<void> {
   const group = await questionGroup(db, id);
   if (!group.length) throw new Error(`question ${id} not found or already answered`);
@@ -124,12 +114,7 @@ export async function canUndo(db: Db, id: number): Promise<boolean> {
   return !!row && (row["type"] === "category" || row["before"] !== null);
 }
 
-/**
- * Undo of a category answer (decision 2026-12-03): the question and the questions it closed for the same merchant
- * open again, their rows lose the owner's label, and the merchant rule the answer saved is switched off (kept, never
- * deleted). Refused once any of those rows belongs to a closed month, whose sheet already holds the label.
- * Settlement and same-payment answers go to `undoSaved` (spec v11 S2).
- */
+/** Reopens a category answer's group and switches its rule off; refused in a closed month (decision 2026-12-03). */
 export async function undoAnswer(db: Db, id: number): Promise<"undone" | "not_answered" | "month_closed" | "no_undo"> {
   const type = (await db.execute({ sql: "SELECT type FROM questions WHERE id = ?", args: [id] })).rows[0]?.["type"];
   if (type !== undefined && type !== "category") return undoSaved(db, id);
@@ -163,10 +148,7 @@ export async function answerWithLabel(db: Db, id: number, category: string, subc
   await fileGroup(db, id, category, subcategory, `${category} / ${subcategory}`, note);
 }
 
-/**
- * A chat payment and the file's row for it are one transaction (decision 2026-11-10): the file row stays (exact date,
- * the bank's wording) and takes the chat row's label unless the owner already labelled it; the chat row stops counting.
- */
+/** A chat payment merges into its file row, which takes the chat label unless owner-set (decision 2026-11-10). */
 export async function mergeChatInto(db: Db, chatTxnId: number, fileTxnId: number): Promise<void> {
   const chat = await db.execute({ sql: "SELECT category, subcategory FROM transactions WHERE id = ? AND source = 'chat'", args: [chatTxnId] });
   const c = chat.rows[0];

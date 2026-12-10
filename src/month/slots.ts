@@ -2,10 +2,7 @@ import type { Db } from "../db/client.js";
 import { slotKey, type SlotChoices, type SlotNeed } from "../export/month-sheet.js";
 import type { Buttons } from "../telegram/api.js";
 
-/**
- * A full block in the month sheet becomes a question to the owner (decision 2026-12-06): no label is replaced without
- * him. Each option gives up one row that has no money this month, or adds the amounts to the block's שונות row.
- */
+// A full block in the month sheet becomes a question to the owner (decision 2026-12-06).
 
 export async function slotChoices(db: Db, month: string): Promise<SlotChoices> {
   const r = await db.execute({ sql: "SELECT category, subcategory, choice FROM month_slots WHERE month = ? AND choice IS NOT NULL", args: [month] });

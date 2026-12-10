@@ -77,10 +77,7 @@ interface Group {
   prompt: PromptRow;
 }
 
-/**
- * Money moved to a person (Bit, PayBox, a cheque, a bank transfer) says nothing about what it paid for, so it is
- * always asked unless a merchant-map rule covers it (decision 2026-12-03). The model's guess is still offered first.
- */
+/** Person-to-person money (Bit, PayBox, cheque, transfer) is always asked unless a rule covers it (2026-12-03). */
 export function alwaysAsk(row: Pick<CatRow, "merchant" | "kind">): boolean {
   if (row.kind === "bit" || row.kind === "check" || row.kind === "transfer") return true;
   return /(^|[^a-z])bit([^a-z]|$)|paybox|פייבוקס|(^|\s)ביט(\s|$)/i.test(row.merchant);
@@ -88,11 +85,7 @@ export function alwaysAsk(row: Pick<CatRow, "merchant" | "kind">): boolean {
 
 const groupKey = (r: CatRow) => `${normLabel(r.merchant)}|${r.amount.toFixed(2)}`;
 
-/**
- * Deterministic first, model last (spec 2026-12-03-v3-categorizer):
- * rules -> one Haiku call per 20 unique (merchant, amount) pairs, 4 in parallel -> Sonnet for the unsure ones
- * -> a question for the owner for whatever is still unsure. Zero-amount rows stay DB only.
- */
+/** Rules, then model batches, then escalation, then a question to the owner (spec 2026-12-03-v3-categorizer). */
 export async function categorize(rows: readonly CatRow[], deps: CategorizeDeps): Promise<CategorizeResult> {
   const threshold = deps.threshold ?? CONFIDENCE_THRESHOLD;
   const result: CategorizeResult = { categorized: [], ignored: [], questions: [], pending: [], newMerchants: [], modelCalls: 0 };
@@ -173,8 +166,7 @@ export async function categorize(rows: readonly CatRow[], deps: CategorizeDeps):
   const first = await pass("categorize", [...groups.values()], "model");
   result.pending.push(...first.failed.flatMap((g) => g.rows.map((r) => r.id)));
 
-  // 4. Optional second pass on the escalate ladder; 5. still unsure -> question with the best guess.
-  // A failed escalation stays pending. Rows that always ask skip the second pass: no model can know them.
+  // 4. Escalate the unsure (always-ask rows skip it); 5. still unsure -> question; failed escalation stays pending.
   const toEscalate = deps.escalate ? first.unsure.filter((u) => !alwaysAsk(u.group.rows[0]!)) : [];
   const escalated = new Set(toEscalate.map((u) => u.group.key));
   for (const u of first.unsure) if (!escalated.has(u.group.key)) for (const row of u.group.rows) result.questions.push({ id: row.id, guess: u.guess });

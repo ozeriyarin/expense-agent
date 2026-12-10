@@ -1,5 +1,4 @@
-// Merchant vectors (spec v10 E2). DATABASE_URL and VOYAGE_API_KEY from the env file or the environment.
-//   npm run embed      embeds every owner-confirmed merchant that has no vector yet (about 0 USD: Voyage's free tier)
+// npm run embed: merchant vectors (spec v10 E2); usage in docs/cli.md
 import { openDb } from "../db/client.js";
 import { syncMerchantVectors } from "../db/merchant-vectors.js";
 import { callLogger, monthSpend } from "../db/spend.js";

@@ -26,9 +26,7 @@ export function parseHapoalimCard(rows: Row[]): ParseResult {
 
   const transactions: Transaction[] = [];
   let account = "card";
-  // Summary blocks: header "שם כרטיס | חיוב קודם or חיוב קרוב | חיוב לתאריך [| מטבע]", next rows hold what the bank
-  // settled. There is one block for purchases in Israel and one for purchases abroad charged in shekels; the statement
-  // total is their sum (June 2026: 10,028.36 + 172.14). Blocks in another currency are not part of the shekel total.
+  // Statement total: sum of the shekel summary blocks (Israel + abroad in shekels); other currencies are skipped.
   let statementTotal: number | null = null;
   rows.forEach((r, idx) => {
     if (headerKey(r[0] ?? null) !== "שם כרטיס" || !r.map(headerKey).some((k) => k === "חיוב קודם" || k === "חיוב קרוב")) return;
@@ -73,9 +71,7 @@ export function parseHapoalimCard(rows: Row[]): ParseResult {
       }
       const charge = cCharge >= 0 ? num(row, cCharge) : null;
       const purchase = cPurchase >= 0 ? num(row, cPurchase) : null;
-      // A discount is taken off what the card charges: an empty charge cell (a card fee waived 100%) means purchase minus
-      // discount, and a filled one still shows the amount before the discount (June 2026: three club discounts, 48.73,
-      // which the statement total had already taken off).
+      // The charge (or purchase, when the charge cell is empty) still includes the discount, so it is taken off here.
       const discount = cDiscount >= 0 ? num(row, cDiscount) : null;
       const gross = charge ?? purchase;
       const amount = gross === null ? null : Math.round((gross - (discount ?? 0)) * 100) / 100;

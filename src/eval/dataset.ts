@@ -9,10 +9,7 @@ import type { TruthRow } from "./truth.js";
 export const ROLLING_MONTHS = 12;
 const MONTH_FILE = /^\d{4}-\d{2}\.jsonl$/;
 
-/**
- * Replaces one month of the eval set in the DB (spec v6-deploy D2) and archives every month older than the latest 12.
- * Returns the months that moved to the archive by this call.
- */
+/** Replaces one eval month (spec v6-deploy D2), archives months past the latest 12 and returns those archived now. */
 export async function saveEvalMonth(db: Db, month: string, rows: readonly TruthRow[], archived = false): Promise<{ archived: string[] }> {
   await db.batch([
     { sql: "DELETE FROM eval_rows WHERE month = ?", args: [month] },
@@ -59,10 +56,7 @@ function bucket(merchant: string): number {
   return h % 100;
 }
 
-/**
- * Split by merchant (spec): a merchant is either an example or a test row, never both, so the score measures
- * merchants the model has not been shown.
- */
+/** Split by merchant (spec): a merchant is an example or a test row, never both, so tests are unseen merchants. */
 export function splitByMerchant(rows: readonly TruthRow[], testPercent = 50): { train: TruthRow[]; test: TruthRow[] } {
   const train: TruthRow[] = [];
   const test: TruthRow[] = [];

@@ -23,10 +23,7 @@ export function txnHash(t: DedupedTransaction, n: number): string {
 /** An export already in memory (read from a store); `name` identifies it in logs and dedup. */
 export interface ExportFile { name: string; bytes: Uint8Array }
 
-/**
- * Parses the files (paths on disk, or files read from a store), dedups across all of them, and inserts what is new.
- * Re-running on the same files inserts nothing.
- */
+/** Parses the files (disk paths or store files), dedups across all of them, inserts what is new; reruns insert nothing. */
 export async function importFiles(db: Db, files: ReadonlyArray<string | ExportFile>): Promise<ImportSummary> {
   const parsed: Array<{ path: string; hash: string; result: ParseResult; skipped: boolean }> = [];
   for (const f of files) {

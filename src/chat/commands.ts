@@ -1,7 +1,4 @@
-/**
- * The bot's fixed commands in one place (spec v9 H1-H3): the grouped help text, Telegram's "/" menu and the slash
- * aliases all come from here, and a test sends every example to the bot to prove it answers with no model call.
- */
+/** The bot's fixed commands in one place: help text, "/" menu and slash aliases (spec v9 H1-H3). */
 export interface Command {
   /** Telegram "/" menu name (a-z), when the command has one. */
   slash?: string;

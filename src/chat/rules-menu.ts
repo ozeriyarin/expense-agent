@@ -6,10 +6,7 @@ import type { Buttons, TelegramApi } from "../telegram/api.js";
 import { clearState, getState, setState } from "./store.js";
 import { labelRows, STALE_LABEL } from "./menus.js";
 
-/**
- * "חוקים" in the chat (decision 2026-12-06): list the merchant rules, switch one off or back on, and add a new one
- * (merchant name, then block and label). Callback data starts with "R:"; rules are never deleted, only switched off.
- */
+// The chat's rules menu (decision 2026-12-06): callback data "R:"; rules are switched off, never deleted.
 
 const PAGE = 8;
 const WAIT_MINUTES = 10;

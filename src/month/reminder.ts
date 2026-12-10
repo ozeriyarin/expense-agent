@@ -3,10 +3,7 @@ import type { Db } from "../db/client.js";
 import type { Store } from "../store/index.js";
 import { HEBREW_MONTHS } from "../eval/truth.js";
 
-/**
- * Milestone 6 (decision 2026-12-03): on the 1st the bot reminds the owner to send the exports of the month that just
- * ended; files sent to the bot land in the exports folder, and one tap runs the month.
- */
+// Milestone 6 (decision 2026-12-03): the reminder on the 1st and the exports sent to the bot.
 
 export const EXPORTS_ASKED = [
   "כאל (פירוט חיובים)",
@@ -57,10 +54,7 @@ export function reminderText(month: string): string {
 /** The file's name without folders or odd characters, cut short, always ending in .xlsx. */
 const stemOf = (name: string) => basename(name, extname(name)).replace(/[^\p{L}\p{N} ._-]/gu, "_").slice(0, 70) || "export";
 
-/**
- * Saves an export sent in the chat under exports/<month>/. Only .xlsx up to 5 MB; an existing name gets a number.
- * Returns the saved name and how many files that month's folder now holds, or a refusal in Hebrew.
- */
+/** Saves a chat-sent export under exports/<month>/ (.xlsx up to 5 MB, names numbered), or refuses in Hebrew. */
 export async function saveUpload(exports: Store, month: string, fileName: string, bytes: Uint8Array): Promise<{ saved: string; count: number } | { refused: string }> {
   if (extname(fileName).toLowerCase() !== ".xlsx") return { refused: "אני מקבל רק קבצי xlsx כמו שהבנק וחברות האשראי מורידים." };
   if (bytes.length > MAX_BYTES) return { refused: "הקובץ גדול מ-5MB, זה לא נראה כמו ייצוא של חודש." };

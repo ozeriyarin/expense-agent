@@ -61,8 +61,7 @@ export const SCHEMA: string[] = [
     cost_usd REAL NOT NULL,
     latency_ms INTEGER NOT NULL
   )`,
-  // Merchant rules (decision 2026-12-03): seeded once from the private CSV, then written by chat corrections.
-  // Rules are never deleted; undo sets active = 0.
+  // Merchant rules (decision 2026-12-03): never deleted; undo sets active = 0.
   `CREATE TABLE IF NOT EXISTS rules (
     id INTEGER PRIMARY KEY,
     pattern TEXT NOT NULL DEFAULT '',
@@ -114,8 +113,7 @@ export const SCHEMA: string[] = [
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (chat_id, key)
   )`,
-  // Owner-approved rows (spec v6-deploy D2): the eval set, the past-months lookup and the model's examples. One JSON
-  // row each; the latest 12 months are live, older months stay with archived = 1, never deleted.
+  // Owner-approved rows, one JSON each (spec v6-deploy D2); latest 12 months live, older archived = 1, never deleted.
   `CREATE TABLE IF NOT EXISTS eval_rows (
     id INTEGER PRIMARY KEY,
     month TEXT NOT NULL,
@@ -149,8 +147,7 @@ export const SCHEMA: string[] = [
     created_by TEXT NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`,
-  // One vector per owner-confirmed merchant and direction (spec v10 E2); `labels` > 1 means the merchant took several
-  // labels (by amount), so a close match only hints and never files.
+  // One vector per owner-confirmed merchant and direction (spec v10 E2); `labels` > 1: a match only hints, never files.
   `CREATE TABLE IF NOT EXISTS merchant_vectors (
     id INTEGER PRIMARY KEY,
     merchant TEXT NOT NULL,

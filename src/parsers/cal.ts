@@ -55,8 +55,7 @@ export function parseCal(rows: Row[]): ParseResult {
     if (isBlank(row)) continue;
     const date = isoDate(row[cDate] ?? null);
     const merchant = str(row, cMerchant);
-    // Charges export: a deal amount with an empty charge cell (waived card fee, club cashback) charges nothing this statement.
-    // A pending purchase can also lack a charge; it must stay a warning, never become a silent zero.
+    // A deal amount with an empty charge cell charges 0, unless the row is pending (that stays a warning).
     const pendingRow = cNotes >= 0 && (str(row, cNotes) ?? "").includes("עסקה בקליטה");
     const uncharged = !pendingRow && cCharge >= 0 && cDeal >= 0 && num(row, cCharge) === null && num(row, cDeal) !== null;
     const amount = uncharged ? 0 : num(row, cAmount);

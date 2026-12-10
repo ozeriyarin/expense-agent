@@ -1,8 +1,4 @@
-// Usage: npm run month -- <YYYY-MM> [--max-usd 0.5]     run (or continue) the month; stops where the owner is needed
-//        npm run month -- explain <YYYY-MM> <check-id>   accept a failed gate check as a legitimate difference
-//        npm run month -- status                         where every month stopped
-// Env: EXPENSE_DATA_DIR, WORKBOOK_PATH, DATABASE_URL, ANTHROPIC_API_KEY; TELEGRAM_BOT_TOKEN to send, to TELEGRAM_CHAT_ID or else the first TELEGRAM_ALLOWED_USERS id
-// the questions and the approval to Telegram (the running bot handles the taps).
+// npm run month: usage in docs/cli.md
 import { join } from "node:path";
 import { telegramNotify } from "../month/notify.js";
 import { createCore, tracerFromEnv } from "../core/index.js";

@@ -3,10 +3,7 @@ import { HEBREW_MONTHS, snapshotOf } from "../eval/truth.js";
 import { BLOCKS } from "./month-sheet.js";
 import { editWorkbookCells, type CellEdit } from "./xlsx-cells.js";
 
-/**
- * Next year's workbook from this year's (spec v8 Y2-Y4): every month sheet gets December's row names and empty (0)
- * amounts in the block grids; totals formulas, "סיכום שנתי", "המאזן שלי" and the other sheets stay as they are.
- */
+/** Next year's workbook (spec v8 Y2-Y4): month sheets get December's row names and 0 amounts; the rest stays. */
 export function newYearBook(previous: Uint8Array): Uint8Array {
   const wb = XLSX.read(previous, { type: "buffer", cellFormula: true });
   const december = wb.Sheets[HEBREW_MONTHS[11]!];

@@ -162,10 +162,7 @@ export interface Estimate {
   totalUsd: number;
 }
 
-/**
- * What a full matrix run costs, before any call. Up to `concurrency` first calls write the cache, the rest read it;
- * output is taken at 60 tokens a row and everything gets a 1.5x margin for thinking and tokenizer error.
- */
+/** What a full matrix run costs, before any call (cache, output and margin assumptions in design notes). */
 export function estimateEval(test: readonly TruthRow[], taxonomy: Taxonomy, examples: readonly Example[], ladders: Record<Step, Ladder> = LADDERS, steps: Step[] = EVAL_STEPS, batchSize = 20, concurrency = 4): Estimate {
   const pairs = testPairs(test);
   const cached = cachedBlock(taxonomy, examples);

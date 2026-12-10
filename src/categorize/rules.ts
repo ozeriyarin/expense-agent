@@ -2,11 +2,7 @@ import { normLabel } from "../export/month-sheet.js";
 
 const INCOME = "הכנסות";
 
-/**
- * One merchant-map line (private seed, `EXPENSE_DATA_DIR/seed/merchant-map.csv`).
- * Scope, most specific first: `txnHash` (one transaction), pattern + `amount`, pattern only.
- * An empty category means "not an expense line" (the row stays in the DB only).
- */
+/** One merchant-map line; scope txnHash > pattern + amount > pattern; empty category = not an expense line. */
 export interface Rule {
   pattern: string;
   amount: number | null;
@@ -91,11 +87,7 @@ export function matchKey(s: string): string {
   return s.toLowerCase().replace(/['"״׳”]/g, "").replace(/[\s\-–_.]+/g, " ").trim();
 }
 
-/**
- * The pattern appears in the merchant name (spaces and punctuation ignored, as before), and a short pattern must also
- * end where a word ends (decision 2026-12-06): "מכבי" matches "בית מרקחת מכבי" and "במכבי" but not "מודיעין-מכבים",
- * and "שיק" no longer matches "השיקמה" or "שיקים".
- */
+/** Pattern is in the merchant name; a short pattern must also end where a word ends (decision 2026-12-06). */
 export function patternMatches(merchant: string, pattern: string): boolean {
   if (!normLabel(merchant).includes(normLabel(pattern))) return false;
   if (normLabel(pattern).length > SHORT_PATTERN) return true;
@@ -112,8 +104,7 @@ export function matchRule(rules: readonly Rule[], t: RuleTarget): Rule | null {
   const byTxn = rules.find((r) => r.txnHash !== null && r.txnHash === t.txnHash);
   if (byTxn) return byTxn;
   const hits = rules.filter((r) => r.txnHash === null && r.pattern !== "" && patternMatches(t.merchant, r.pattern));
-  // A merchant rule without an amount covers one direction only (decision 2026-12-03): income rules take money in,
-  // every other rule takes money out. Money in from an expense merchant (a refund, a reimbursement) goes to the model.
+  // An amount-less rule covers one direction only: income rules money in, others money out (decision 2026-12-03).
   const sameDirection = (r: Rule) => r.amount !== null || r.category === "" || (r.category === INCOME ? t.amount < 0 : t.amount > 0);
   const withAmount = hits.filter((r) => r.amount !== null && Math.abs(r.amount - t.amount) < 0.005);
   const pool = withAmount.length > 0 ? withAmount : hits.filter((r) => r.amount === null && sameDirection(r));

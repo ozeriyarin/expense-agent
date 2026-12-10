@@ -75,10 +75,7 @@ export function forceRecalcOnLoad(workbookXml: string): string {
   return workbookXml.replace(anchor, `${anchor}<calcPr fullCalcOnLoad="1"/>`);
 }
 
-/**
- * Edits cells of one sheet inside an xlsx package and leaves every other part (charts, drawings, comments, other
- * sheets, styles, shared strings) unchanged in content. Chosen over exceljs, which drops charts on save.
- */
+/** Edits cells of one sheet in an xlsx package, leaving every other part unchanged (exceljs drops charts on save). */
 export function editWorkbookCells(xlsx: Uint8Array, sheetName: string, edits: CellEdit[]): Uint8Array {
   const files = unzipSync(xlsx);
   const part = sheetPart(files, sheetName);

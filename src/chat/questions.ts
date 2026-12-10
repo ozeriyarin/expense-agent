@@ -24,10 +24,7 @@ async function optionLabel(db: Db, o: string): Promise<string> {
   return x ? `כן: ${x["date"]} · ${x["merchant"]} · ${money(Number(x["amount"]))}` : "כן";
 }
 
-/**
- * One Telegram message per open question: the row, a short question, and its options as buttons (`q:<id>:<option>`).
- * Used by the chat ("שאלות") and by the monthly run, which sends only its month's rows.
- */
+/** One Telegram message per open question, options as `q:<id>:<option>` buttons; used by chat and month run. */
 export async function questionMessages(db: Db, onlyTxnIds?: readonly number[]): Promise<Array<{ text: string; buttons: Buttons }>> {
   const only = onlyTxnIds ? new Set(onlyTxnIds) : null;
   const out: Array<{ text: string; buttons: Buttons }> = [];

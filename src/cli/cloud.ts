@@ -1,11 +1,4 @@
-// The Cloud Run entry (spec v6-deploy): `node dist/cli/cloud.js`. Every value comes from the environment; secrets are
-// mounted from Secret Manager by the deploy script. Cloud Run sets PORT.
-//   Telegram   TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_ALLOWED_USERS
-//   Database   DATABASE_URL (Turso), DATABASE_AUTH_TOKEN
-//   Models     ANTHROPIC_API_KEY (+ GEMINI_API_KEY), BUDGET_SOFT_USD, BUDGET_HARD_USD, TRACE_SINK=stdout
-//   Google     GCP_PROJECT, GCS_BUCKET, TASKS_LOCATION, TASKS_QUEUE, SERVICE_URL, TASKS_INVOKER
-//   OneDrive   GRAPH_CLIENT_ID, GRAPH_REFRESH_SECRET (secret name, default graph-refresh),
-//              WORKBOOK (this year's book in Apps/expense-agent/), BOOKS (every book, ';'-separated, default WORKBOOK)
+// npm start: the Cloud Run entry (spec v6-deploy); environment in docs/cli.md
 import { cachedBlock } from "../categorize/prompt.js";
 import { createChat, israelToday } from "../chat/index.js";
 import { menuCommands } from "../chat/commands.js";

@@ -16,10 +16,6 @@ export const SAVINGS = "השקעות וחסכונות";
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
-/**
- * One month sheet's totals, read from the item cells, never from the sheet's summary formulas: their cached values
- * can be stale after the agent writes a cell (the November balance cell was, on 2026-12-03).
- */
 /** A cell's separate amounts: the terms of a plain "a+b-c" formula, else its one value (spec v9 P4). */
 export function cellTerms(value: number, formula: string | undefined): number[] {
   const f = (formula ?? "").replace(/^=/, "").replace(/\s+/g, "");
@@ -42,6 +38,7 @@ export function sheetTerms(sheet: Record<string, { v?: unknown; f?: string } | u
   return out;
 }
 
+/** One month sheet's totals from the item cells, never the summary formulas (their cached values can be stale). */
 export function sheetTotals(sheet: SheetSnapshot, aliases: Aliases = new Map()): Totals | null {
   const totals: Totals = {};
   let filled = false;
@@ -99,10 +96,7 @@ export interface PeriodTotals {
   perMonth: Map<string, Totals>;
 }
 
-/**
- * Past months come from the workbook (the owner's source of truth); the current month, and a past month the
- * workbook does not have, from the categorized DB rows. A month in neither is reported as missing, never as zero.
- */
+/** Past months from the workbook, the current or unsheeted month from the DB; a month in neither is missing, not 0. */
 export async function periodTotals(db: Db, ledger: Ledger, from: string, to: string, today: string): Promise<PeriodTotals> {
   const current = today.slice(0, 7);
   const fromDb = await dbTotals(db, from, to);

@@ -1,9 +1,6 @@
 import { BLOCKS, FREE, type SheetSnapshot } from "../export/month-sheet.js";
 
-/**
- * Old label -> the owner's current name, per category (private seed `label-aliases.csv`: category,from,to).
- * Used when a row was renamed between months, so the model and the eval see one name.
- */
+/** Old label -> the owner's current name, per category (seed label-aliases.csv), so renamed rows show one name. */
 export type Aliases = Map<string, string>;
 
 export function parseAliases(csvRows: readonly string[][]): Aliases {
@@ -21,10 +18,7 @@ export type Taxonomy = Record<string, string[]>;
 
 export const CATEGORIES = BLOCKS.map((b) => b.category) as [string, ...string[]];
 
-/**
- * Reads the labels the owner actually used: a label counts when its amount cell holds a non-zero value.
- * Template placeholders ("רשמו ... בלחיצה") never count. Labels are merged across all given month sheets.
- */
+/** Labels the owner used (non-zero amount, not a template placeholder), merged across the given sheets. */
 export function taxonomyFromSheets(sheets: readonly SheetSnapshot[], aliases: Aliases = new Map()): Taxonomy {
   const sets = new Map<string, Set<string>>(BLOCKS.map((b) => [b.category, new Set<string>()]));
   for (const sheet of sheets) {
