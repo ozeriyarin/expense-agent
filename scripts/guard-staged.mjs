@@ -6,6 +6,7 @@
 import { execSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { codeRuleFindings } from "./code-rules.mjs";
 
 const FORBIDDEN_PATH = [
   { re: /(^|\/)\.env(\..+)?$/, why: "env file", unless: /(^|\/)\.env\.example$/ },
@@ -116,7 +117,7 @@ function scanFile(file) {
   } catch {
     return findings; // deleted or unreadable
   }
-  return findings.concat(scanContent(file, text), scanDenylist(file, text, DENYLIST));
+  return findings.concat(scanContent(file, text), scanDenylist(file, text, DENYLIST), codeRuleFindings(file, text));
 }
 
 const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
@@ -126,6 +127,7 @@ if (isMain) {
   if (findings.length) {
     console.error("GUARD BLOCKED THE COMMIT:\n  " + findings.join("\n  "));
     console.error("\nPrivate data belongs in EXPENSE_DATA_DIR, secrets in .env. Synthetic fixtures go in tests/fixtures/.");
+    console.error("Code rules (spec v12): comments in src are one line, reasons in docs/design-notes.md; vendor SDKs only in src/providers.");
     process.exit(1);
   }
   console.log(`guard: ${files.length} file(s) clean`);
