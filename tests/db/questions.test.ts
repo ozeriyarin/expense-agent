@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { questionMessages } from "../../src/chat/questions.js";
 import { openDb } from "../../src/db/client.js";
-import { answerQuestion, answerWithLabel, listOpenQuestions, ruleNameOf, undoAnswer } from "../../src/db/questions.js";
+import { answerQuestion, answerWithLabel, canUndo, listOpenQuestions, ruleNameOf, undoAnswer } from "../../src/db/questions.js";
 import { matchRule } from "../../src/categorize/rules.js";
 import { loadRules } from "../../src/db/rules.js";
 
@@ -97,6 +97,38 @@ describe("one question per merchant", () => {
     await db.execute("INSERT INTO month_runs (month, stage) VALUES ('2026-06', 'done')");
     expect(await undoAnswer(db, first!.id)).toBe("month_closed");
     expect(await rows()).toEqual([["a1", "מכולת", "owner"], ["a2", "מכולת", "owner"]]);
+  });
+
+  it("settlement and same-payment answers undo back to the rows as they were (spec v11 S2)", async () => {
+    const { db } = await setup();
+    const all = async () => (await db.execute("SELECT id, kind, excluded, excluded_reason, category, subcategory, confidence, categorized_by FROM transactions ORDER BY id")).rows.map((r) => ({ ...r }));
+    const insert = async (hash: string, source: string, amount: number, extra = "") => Number((await db.execute({
+      sql: `INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind, excluded, excluded_reason, category, subcategory, categorized_by) VALUES (?, ?, 'x', '2026-07-03', 'בדיוני', ?, 'ILS', 'transfer', ?, ?, ?, ?, ?)`,
+      args: extra === "chat" ? [hash, source, amount, 0, null, FUN, "קולנוע", "chat:owner"] : [hash, source, amount, 1, "settlement", null, null, null],
+    })).lastInsertRowid);
+    const settle = await insert("s1", "bank", 500);
+    const chat = await insert("c1", "chat", 40, "chat");
+    const file = await insert("f1", "isracard", 40);
+    const q = async (txn: number, type: string, options: string[]) => Number((await db.execute({ sql: "INSERT INTO questions (txn_id, type, text, options) VALUES (?, ?, 't', ?)", args: [txn, type, JSON.stringify(options)] })).lastInsertRowid);
+    const qs = await q(settle, "unmatched_settlement", ["settlement", "cash_withdrawal", "other"]);
+    const qm = await q(chat, "chat_match", [`merge:${file}`, "separate", "keep", "remove"]);
+    const before = await all();
+
+    await answerQuestion(db, qs, "cash_withdrawal");
+    await answerQuestion(db, qm, `merge:${file}`);
+    expect(await all()).not.toEqual(before);
+    expect(await canUndo(db, qs)).toBe(true);
+    expect(await undoAnswer(db, qs)).toBe("undone");
+    expect(await undoAnswer(db, qm)).toBe("undone");
+    expect(await all()).toEqual(before);
+    expect((await listOpenQuestions(db)).map((x) => x.id).sort()).toEqual([qs, qm].sort());
+
+    await answerQuestion(db, qm, "remove");
+    await db.execute("INSERT INTO month_runs (month, stage) VALUES ('2026-07', 'done')");
+    expect(await undoAnswer(db, qm)).toBe("month_closed");
+    await db.execute("UPDATE questions SET before = NULL WHERE id = ?", [qm]);
+    expect(await canUndo(db, qm)).toBe(false); // answered before v11: nothing saved
+    expect(await undoAnswer(db, qm)).toBe("no_undo");
   });
 
   it("a refund is not grouped with purchases and makes no expense rule", async () => {

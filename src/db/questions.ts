@@ -95,7 +95,43 @@ const ROW_MONTH = `CASE WHEN t.kind = 'installment' AND t.billing_date IS NOT NU
  * open again, their rows lose the owner's label, and the merchant rule the answer saved is switched off (kept, never
  * deleted). Refused once any of those rows belongs to a closed month, whose sheet already holds the label.
  */
-export async function undoAnswer(db: Db, id: number): Promise<"undone" | "not_answered" | "month_closed"> {
+/** The columns an answer can change on a transaction (spec v11 S2). */
+const SNAPSHOT = ["kind", "excluded", "excluded_reason", "category", "subcategory", "confidence", "categorized_by"] as const;
+type Snapshot = Record<(typeof SNAPSHOT)[number] | "id", unknown>;
+
+async function snapshotRows(db: Db, ids: readonly number[]): Promise<Snapshot[]> {
+  const r = await db.execute({ sql: `SELECT id, ${SNAPSHOT.join(", ")} FROM transactions WHERE id IN (${ids.map(() => "?").join(", ")})`, args: [...ids] });
+  return r.rows.map((x) => Object.fromEntries(["id", ...SNAPSHOT].map((c) => [c, x[c] ?? null])) as Snapshot);
+}
+
+/** Undo of a settlement or same-payment answer: the saved rows come back as they were and the question reopens. */
+async function undoSaved(db: Db, id: number): Promise<"undone" | "not_answered" | "month_closed" | "no_undo"> {
+  const q = await db.execute({
+    sql: `SELECT q.answer, q.before, EXISTS (SELECT 1 FROM month_runs m WHERE m.month = ${ROW_MONTH} AND m.stage = 'done') AS closed
+          FROM questions q JOIN transactions t ON t.id = q.txn_id WHERE q.id = ?`,
+    args: [id],
+  });
+  const row = q.rows[0];
+  if (!row || row["answer"] === null) return "not_answered";
+  if (row["before"] === null) return "no_undo";
+  if (Number(row["closed"]) === 1) return "month_closed";
+  for (const s of JSON.parse(String(row["before"])) as Snapshot[]) {
+    await db.execute({ sql: `UPDATE transactions SET ${SNAPSHOT.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`, args: [...SNAPSHOT.map((c) => s[c] as string | number | null), Number(s.id)] });
+  }
+  await db.execute({ sql: "UPDATE questions SET answer = NULL, note = NULL, answered_at = NULL, before = NULL WHERE id = ?", args: [id] });
+  return "undone";
+}
+
+/** True when an answered question can be undone from the chat (category answers, and others saved with v11). */
+export async function canUndo(db: Db, id: number): Promise<boolean> {
+  const r = await db.execute({ sql: "SELECT type, before FROM questions WHERE id = ? AND answer IS NOT NULL", args: [id] });
+  const row = r.rows[0];
+  return !!row && (row["type"] === "category" || row["before"] !== null);
+}
+
+export async function undoAnswer(db: Db, id: number): Promise<"undone" | "not_answered" | "month_closed" | "no_undo"> {
+  const type = (await db.execute({ sql: "SELECT type FROM questions WHERE id = ?", args: [id] })).rows[0]?.["type"];
+  if (type !== undefined && type !== "category") return undoSaved(db, id);
   const q = await db.execute({ sql: "SELECT q.answer, t.merchant FROM questions q JOIN transactions t ON t.id = q.txn_id WHERE q.id = ? AND q.type = 'category'", args: [id] });
   const row = q.rows[0];
   if (!row || row["answer"] === null) return "not_answered";
@@ -149,6 +185,12 @@ export async function answerQuestion(db: Db, id: number, answer: string, note?: 
   const options = JSON.parse(String(row["options"])) as string[];
   if (!options.includes(answer)) throw new Error(`answer must be one of ${options.join(", ")}`);
   const txnId = Number(row["txn_id"]);
+
+  // The rows this answer may change, as they are now, so ↩ ביטול can put them back (spec v11 S2).
+  if (row["type"] === "unmatched_settlement" || row["type"] === "chat_match") {
+    const ids = [txnId, ...(answer.startsWith("merge:") ? [Number(answer.slice(6))] : [])];
+    await db.execute({ sql: "UPDATE questions SET before = ? WHERE id = ?", args: [JSON.stringify(await snapshotRows(db, ids)), id] });
+  }
 
   if (row["type"] === "unmatched_settlement") {
     if (answer === "cash_withdrawal") {

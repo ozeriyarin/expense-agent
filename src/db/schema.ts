@@ -176,4 +176,6 @@ export const SCHEMA: string[] = [
 export const ADDED_COLUMNS = [
   // The month sheet's cell edits, kept at review so ✓ applies them to the workbook as it is then (decision 2026-12-06).
   "ALTER TABLE month_runs ADD COLUMN edits TEXT",
+  // The rows a settlement or same-payment answer changed, as they were, for ↩ ביטול (spec v11 S2).
+  "ALTER TABLE questions ADD COLUMN before TEXT",
 ];

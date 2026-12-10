@@ -4,7 +4,7 @@ import type { Core } from "../core/index.js";
 import { speculate } from "../core/speculative.js";
 import { GuardRejectedError } from "../core/types.js";
 import type { Db } from "../db/client.js";
-import { answerQuestion, answerWithLabel, getQuestion, listOpenQuestions, undoAnswer } from "../db/questions.js";
+import { answerQuestion, answerWithLabel, canUndo, getQuestion, listOpenQuestions, undoAnswer } from "../db/questions.js";
 import { optionText, questionMessage, questionMessages } from "./questions.js";
 import { answerSlot } from "../month/slots.js";
 import { addRule } from "../db/rules.js";
@@ -493,7 +493,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
       // "אחר" on a category question opens the menus, so the answer always ends in a label.
       if (answer === "other" && question.type === "category") { await deps.tg.editMessage(chatId, msgId, "לאיזה בלוק?", questionBlocks(question.id)); return; }
       await answerQuestion(deps.db, question.id, answer, `telegram:${user}`);
-      await deps.tg.editMessage(chatId, msgId, `נענתה: ${optionText(answer)} ✓`, question.type === "category" ? undoButton(question.id) : undefined);
+      await deps.tg.editMessage(chatId, msgId, `נענתה: ${optionText(answer)} ✓`, (await canUndo(deps.db, question.id)) ? undoButton(question.id) : undefined);
       return;
     }
     // Leaving ➕ by any back button: the next text is a normal message again, not a row name.
@@ -502,6 +502,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
       if (op === "U") {
         const undone = await undoAnswer(deps.db, Number(a));
         if (undone === "month_closed") { await deps.tg.editMessage(chatId, msgId, "החודש כבר נסגר והגיליון הוחלף, אי אפשר לבטל מכאן."); return; }
+        if (undone === "no_undo") { await deps.tg.editMessage(chatId, msgId, "לתשובה הזאת אין ביטול מכאן (נענתה לפני שנשמר המצב הקודם)."); return; }
         if (undone === "undone") log("chat.answer_undone", { questionId: Number(a), user });
       }
       // Back to the question itself (from the block menu, or after an undo).
