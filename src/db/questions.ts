@@ -90,11 +90,6 @@ export async function getQuestion(db: Db, id: number): Promise<OpenQuestion | nu
 const ROW_MONTH = `CASE WHEN t.kind = 'installment' AND t.billing_date IS NOT NULL
   THEN strftime('%Y-%m', t.billing_date, 'start of month', '-1 month') ELSE substr(t.date, 1, 7) END`;
 
-/**
- * Undo of a category answer (decision 2026-12-03): the question and the questions it closed for the same merchant
- * open again, their rows lose the owner's label, and the merchant rule the answer saved is switched off (kept, never
- * deleted). Refused once any of those rows belongs to a closed month, whose sheet already holds the label.
- */
 /** The columns an answer can change on a transaction (spec v11 S2). */
 const SNAPSHOT = ["kind", "excluded", "excluded_reason", "category", "subcategory", "confidence", "categorized_by"] as const;
 type Snapshot = Record<(typeof SNAPSHOT)[number] | "id", unknown>;
@@ -129,6 +124,12 @@ export async function canUndo(db: Db, id: number): Promise<boolean> {
   return !!row && (row["type"] === "category" || row["before"] !== null);
 }
 
+/**
+ * Undo of a category answer (decision 2026-12-03): the question and the questions it closed for the same merchant
+ * open again, their rows lose the owner's label, and the merchant rule the answer saved is switched off (kept, never
+ * deleted). Refused once any of those rows belongs to a closed month, whose sheet already holds the label.
+ * Settlement and same-payment answers go to `undoSaved` (spec v11 S2).
+ */
 export async function undoAnswer(db: Db, id: number): Promise<"undone" | "not_answered" | "month_closed" | "no_undo"> {
   const type = (await db.execute({ sql: "SELECT type FROM questions WHERE id = ?", args: [id] })).rows[0]?.["type"];
   if (type !== undefined && type !== "category") return undoSaved(db, id);

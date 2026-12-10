@@ -58,11 +58,12 @@ export async function syncMerchantVectors(db: Db, embedder: Embedder, rows: read
   const have = new Set((await db.execute("SELECT merchant, direction FROM merchant_vectors")).rows.map((r) => `${r["merchant"]}\u0000${r["direction"]}`));
   const missing = keys.filter((k) => !have.has(`${k.merchant}\u0000${k.direction}`));
   const known = keys.filter((k) => have.has(`${k.merchant}\u0000${k.direction}`));
-  for (const k of known) {
-    await db.execute({
+  // One round trip for all of them: on Turso, one UPDATE per merchant made every ✓ hundreds of requests.
+  if (known.length) {
+    await db.batch(known.map((k) => ({
       sql: "UPDATE merchant_vectors SET category = ?, subcategory = ?, labels = ?, rows = ? WHERE merchant = ? AND direction = ?",
       args: [k.category, k.subcategory, k.labels, k.rows, k.merchant, k.direction],
-    });
+    })), "write");
   }
   if (!missing.length) return { added: 0, updated: known.length };
   const vectors = await embedder.embed(missing.map((k) => k.name), "embed");
@@ -101,14 +102,14 @@ export async function similarHints(
 
 /**
  * The k nearest known merchants of one direction, closest first. `except` leaves a merchant out (the study asks each
- * month against the others). The index gives candidates; the exact cosine is computed for them.
+ * month against the others). An exact scan, not `vector_top_k`: the index returns the nearest of both directions, so
+ * the few income merchants could get no neighbour at all; a few hundred vectors scan in milliseconds.
  */
 export async function nearestMerchants(db: Db, vector: readonly number[], direction: Direction, k = 3, except: ReadonlySet<string> = new Set()): Promise<Neighbour[]> {
   const r = await db.execute({
-    sql: `SELECT m.merchant, m.name, m.category, m.subcategory, m.labels, 1 - vector_distance_cos(m.vec, vector32(?)) AS similarity
-          FROM vector_top_k('merchant_vectors_idx', vector32(?), ?) AS t JOIN merchant_vectors AS m ON m.rowid = t.id
-          WHERE m.direction = ?`,
-    args: [vec(vector), vec(vector), k * 4 + except.size, direction],
+    sql: `SELECT merchant, name, category, subcategory, labels, 1 - vector_distance_cos(vec, vector32(?)) AS similarity
+          FROM merchant_vectors WHERE direction = ? ORDER BY vector_distance_cos(vec, vector32(?)) LIMIT ?`,
+    args: [vec(vector), direction, vec(vector), k + except.size],
   });
   return r.rows
     .map((x) => ({

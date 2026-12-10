@@ -52,6 +52,9 @@ describe("merchant vectors (spec v10 E2)", () => {
     expect(near[0]!.similarity).toBeGreaterThan(0.9);
     expect(near[0]!.similarity).toBeGreaterThan(near[1]!.similarity);
     expect((await nearestMerchants(db, q!, "in", 3)).map((n) => n.subcategory)).toEqual(["החזרים"]);
+    // An income merchant far from the query still comes back for "in": the search never runs out on the other direction.
+    const [far] = await e.embed(["Cafe Two"]);
+    expect((await nearestMerchants(db, far!, "in", 1)).map((n) => n.subcategory)).toEqual(["החזרים"]);
     expect((await nearestMerchants(db, q!, "out", 3, new Set(["superone12"]))).map((n) => n.merchant)).not.toContain("superone12");
 
     // Hints: close ones only, the merchant itself never, and nothing when only far ones exist.
