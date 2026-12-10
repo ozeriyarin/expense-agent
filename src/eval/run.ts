@@ -14,6 +14,10 @@ export const EVAL_STEPS: Step[] = ["categorize"];
 export function onlyProviders(ladders: Record<Step, Ladder>, providers: readonly ProviderName[]): Record<Step, Ladder> {
   return Object.fromEntries(Object.entries(ladders).map(([step, ladder]) => [step, ladder.filter((r) => providers.includes(r.provider))])) as unknown as Record<Step, Ladder>;
 }
+/** Keeps only the rungs whose model id contains one of `parts` ("haiku" keeps claude-haiku-5-5). */
+export function onlyModels(ladders: Record<Step, Ladder>, parts: readonly string[]): Record<Step, Ladder> {
+  return Object.fromEntries(Object.entries(ladders).map(([step, ladder]) => [step, ladder.filter((r) => parts.some((p) => r.model.includes(p)))])) as unknown as Record<Step, Ladder>;
+}
 const THRESHOLD = 0.8;
 
 interface Pair {
@@ -74,6 +78,8 @@ export interface EvalInput {
   concurrency?: number;
   /** Durable record of every call (call_log), so eval spend counts toward the month. */
   record?: (entry: CallLogEntry) => Promise<void>;
+  /** "similar" hints keyed by `hintKey` (spec v10 E3a), built from train merchants only. */
+  hints?: ReadonlyMap<string, string[]>;
 }
 
 const ratio = (a: number, b: number) => (b === 0 ? 0 : a / b);
@@ -86,7 +92,10 @@ function percentile(values: number[], p: number): number {
 /** Every step against every rung of its ladder (spec): one rung at a time, so each number belongs to one model. */
 export async function runEval(input: EvalInput): Promise<RungReport[]> {
   const ladders = input.ladders ?? LADDERS;
-  const pairs = testPairs(input.test);
+  const pairs = testPairs(input.test).map((p) => {
+    const similar = input.hints?.get(`${normLabel(p.truth.merchant)}\u0000${p.truth.amount < 0 ? "in" : "out"}`);
+    return similar ? { ...p, prompt: { ...p.prompt, similar } } : p;
+  });
   const cached = cachedBlock(input.taxonomy, input.examples);
   const reports: RungReport[] = [];
   let spent = 0;

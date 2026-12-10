@@ -131,6 +131,25 @@ describe("categorize pipeline", () => {
     expect(r.modelCalls).toBe(2);
   });
 
+  it("adds similar-merchant hints to new merchants only, and goes on without them when the lookup fails (spec v10 E3a)", async () => {
+    const { provider, core } = setup({ "fake-cheap": () => sure("פארם") });
+    const examples = [{ merchant: "ידוע", amount: null, category: "סופר, מזון ופארם", subcategory: "פארם" }];
+    const asked: string[] = [];
+    await categorize([row(1, "חדש 12"), row(2, "ידוע"), row(3, "החזר", -20)], {
+      core, taxonomy, rules: [], examples, save: async () => {},
+      hints: async (q) => { asked.push(...q.map((x) => `${x.merchant}:${x.direction}`)); return new Map([["חדש12\u0000out", ["חדש 7 -> סופר, מזון ופארם / פארם"]]]); },
+    });
+    expect(asked).toEqual(["חדש 12:out", "החזר:in"]);
+    const lines = provider.calls[0]!.request.user.split("\n").map((l) => JSON.parse(l) as { merchant: string; similar?: string[] });
+    expect(lines.map((l) => [l.merchant, l.similar])).toEqual([["חדש 12", ["חדש 7 -> סופר, מזון ופארם / פארם"]], ["ידוע", undefined], ["החזר", undefined]]);
+
+    const failing = setup({ "fake-cheap": () => sure("פארם") });
+    const logged: string[] = [];
+    const r = await categorize([row(1, "חדש 12")], { core: failing.core, taxonomy, rules: [], examples: [], save: async () => {}, log: (l) => logged.push(l), hints: async () => { throw new Error("down"); } });
+    expect(r.categorized.map((c) => c.id)).toEqual([1]);
+    expect(logged).toEqual(["similar merchants failed, no hints: Error: down"]);
+  });
+
   it("by default makes one pass and asks about the unsure, with the guess offered first", async () => {
     const { provider, core } = setup({ "fake-cheap": (m) => (m === "ודאי" ? sure("פארם") : { ...sure("פארם"), confidence: 0.4 }), "fake-strong": () => sure("פארם") });
     const r = await categorize([row(1, "ודאי"), row(2, "לא ודאי")], { core, taxonomy, rules: [], examples: [], save: async () => {} });

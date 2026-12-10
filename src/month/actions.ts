@@ -83,6 +83,7 @@ export function monthActions(deps: MonthActionDeps) {
           db, exports: deps.exports, books: deps.books, workbook: deps.workbook, taxonomy: deps.taxonomy,
           examples: examplesFrom(await loadEvalSet(db)), core: deps.core,
           notify: telegramNotify(db, deps.tg, chatId), log: (line) => log("month.run", { month, line }),
+          ...(deps.embedder && { embedder: deps.embedder }),
         });
         log("month.run_stage", { month, stage: result.stage });
         if (result.stage === "book") { await offerYear(Number(month.slice(0, 4)), chatId); return `${monthName(month)}: אין עדיין קובץ ל-${month.slice(0, 4)}, שום דבר לא נכתב.`; }

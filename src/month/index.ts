@@ -11,7 +11,7 @@ import { importFiles, type ExportFile } from "../db/import.js";
 import { loadRules } from "../db/rules.js";
 import type { DedupedTransaction } from "../dedup/index.js";
 import { loadEvalSet, saveEvalMonth } from "../eval/dataset.js";
-import { syncMerchantVectors } from "../db/merchant-vectors.js";
+import { similarHints, syncMerchantVectors } from "../db/merchant-vectors.js";
 import type { Embedder } from "../providers/voyage.js";
 import { clearExtraLabels } from "../db/extra-labels.js";
 import type { Store } from "../store/index.js";
@@ -47,6 +47,8 @@ export interface MonthDeps {
     slots?: (slotIds: number[]) => Promise<number>;
   };
   log?: (line: string) => void;
+  /** Close known merchants as hints for new ones (spec v10 E3a); missing when there is no VOYAGE_API_KEY. */
+  embedder?: Embedder;
 }
 
 export interface MonthResult {
@@ -295,6 +297,9 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
     const result = await categorize(todo, {
       core: deps.core, taxonomy: deps.taxonomy, rules: await loadRules(db), examples: deps.examples,
       save: (rows) => saveCategorized(db, rows),
+      // Off unless SIMILAR_HINTS=on: they lowered Haiku's labels in the 2026-12-10 eval (spec v10 E5); kept for a Sonnet check.
+      ...(deps.embedder && process.env["SIMILAR_HINTS"] === "on" && { hints: (q: Array<{ merchant: string; direction: "in" | "out" }>) => similarHints(db, deps.embedder!, q) }),
+      ...(deps.log && { log: deps.log }),
     });
     await saveCategoryQuestions(db, result.questions);
     for (const id of result.ignored) await db.execute({ sql: "UPDATE transactions SET excluded = 1, excluded_reason = 'ignored_by_rule' WHERE id = ?", args: [id] });

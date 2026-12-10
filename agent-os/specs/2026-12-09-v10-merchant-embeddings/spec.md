@@ -26,6 +26,10 @@ Months so far: about 40-70 rows per month reach the model.
   - between `LOW` and `HIGH` → the three nearest merchants and their labels go into the model's request as hints;
   - below `LOW` → as today.
   A filed row shows in the approval message ("דומה ל-…") so the owner sees what was filed this way.
+- E3a **Hints only (owner's decision 2026-12-10, after the study).** The study found no safe filing level (even 0.99
+  filed a wrong one: the same "העברת ביט" name pays for different things), so nothing is filed by similarity. A row
+  whose merchant is new gets up to 3 known merchants at similarity 0.85 or more, with their labels, as `similar` in its
+  prompt line; the instructions say they are a hint, not an answer. Kept only if the eval with hints is not worse.
 - E4 **Thresholds from data, not guessed.** Before any row is filed this way, a study on the eval set (leave one month
   out: each approved month against the others) reports, per threshold, how many rows would be filed and how many of
   them wrongly. `HIGH` is the lowest value with no wrong filing in the study; the owner approves both values.

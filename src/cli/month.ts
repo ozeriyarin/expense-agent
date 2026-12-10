@@ -14,6 +14,9 @@ import { loadExtraLabels, mergeExtraLabels } from "../db/extra-labels.js";
 import { examplesFrom, loadEvalSet } from "../eval/dataset.js";
 import { explainCheck, runMonth } from "../month/index.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
+import { embedderFromEnv, type Embedder } from "../providers/voyage.js";
+
+const withEmbedder = (embedder: Embedder | undefined) => (embedder ? { embedder } : {});
 import { LocalStore, localFile } from "../store/index.js";
 import { BotApi } from "../telegram/api.js";
 import { loadTaxonomy, need } from "./context.js";
@@ -58,7 +61,7 @@ const notify = tg ? telegramNotify(db, tg, chatId) : undefined;
 const result = await runMonth(month, {
   db, exports: new LocalStore(join(dataDir, "exports")), books, workbook, taxonomy: mergeExtraLabels(loadTaxonomy(await loadAliases(db)), await loadExtraLabels(db)),
   examples: examplesFrom(await loadEvalSet(db)), ...(core && { core }), ...(notify && { notify }),
-  log: (line) => console.log(line),
+  log: (line) => console.log(line), ...withEmbedder(embedderFromEnv(callLogger(db))),
 }).catch((error: unknown) => {
   // Excel locks an open workbook on Windows; say which file to close instead of a stack trace.
   const e = error as { code?: string; path?: string };

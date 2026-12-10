@@ -13,7 +13,7 @@ import { callLogger } from "../db/spend.js";
 import { active, dedup } from "../dedup/index.js";
 import { examplesFrom, loadEvalSet, saveEvalMonth, splitByMerchant } from "../eval/dataset.js";
 import { LADDERS } from "../core/ladders.js";
-import { estimateEval, formatMisses, formatReport, onlyProviders, ruleConflicts, runEval, testPairs } from "../eval/run.js";
+import { estimateEval, formatMisses, formatReport, onlyModels, onlyProviders, ruleConflicts, runEval, testPairs } from "../eval/run.js";
 import { parseRules } from "../categorize/rules.js";
 import { openDb } from "../db/client.js";
 import { loadRules } from "../db/rules.js";
@@ -21,6 +21,9 @@ import { HEBREW_MONTHS, matchTruth, sheetLines, sheetNameOf, snapshotOf } from "
 import { parseExport, type Transaction } from "../parsers/index.js";
 import { bookFor } from "../store/workbooks.js";
 import { AnthropicProvider, GeminiProvider } from "../providers/index.js";
+import { embedderFromEnv } from "../providers/voyage.js";
+import { similarHints } from "../db/merchant-vectors.js";
+import { normLabel } from "../export/month-sheet.js";
 
 function need(name: string): string {
   const v = process.env[name];
@@ -85,7 +88,9 @@ const examples = examplesFrom(train);
 // --providers anthropic,gemini limits both the estimate and the run to those rungs (default: every provider).
 const pFlag = args.indexOf("--providers");
 const only = (pFlag >= 0 ? (args[pFlag + 1] ?? "") : "anthropic,gemini").split(",").filter(Boolean) as ProviderName[];
-const ladders = onlyProviders(LADDERS, only);
+// --models haiku keeps only the rungs whose model id contains a listed part (cheap A/B runs, spec v10 E5).
+const mFlag = args.indexOf("--models");
+const ladders = mFlag >= 0 ? onlyModels(onlyProviders(LADDERS, only), (args[mFlag + 1] ?? "").split(",").filter(Boolean)) : onlyProviders(LADDERS, only);
 const estimate = estimateEval(test, taxonomy, examples, ladders);
 const months = [...new Set(all.map((r) => r.month))].sort();
 
@@ -127,11 +132,20 @@ const providers: Partial<Record<ProviderName, Provider>> = {};
 if (only.includes("anthropic") && process.env["ANTHROPIC_API_KEY"]) providers.anthropic = new AnthropicProvider();
 if (only.includes("gemini") && process.env["GEMINI_API_KEY"]) providers.gemini = new GeminiProvider();
 if (only.includes("gemini") && !providers.gemini) console.log("GEMINI_API_KEY not set: Gemini rungs are skipped");
-const reports = await runEval({ test, taxonomy, examples, providers, hardUsd: maxUsd, ladders, record: callLogger(db) });
+// --hints: each test merchant gets its close train merchants as "similar" (spec v10 E3a); test merchants are left out.
+let hints: Map<string, string[]> | undefined;
+if (args.includes("--hints")) {
+  const embedder = embedderFromEnv(callLogger(db));
+  if (!embedder) { console.error("--hints needs VOYAGE_API_KEY and the vectors from npm run embed"); process.exit(1); }
+  const testMerchants = new Set(test.map((t) => normLabel(t.merchant)));
+  hints = await similarHints(db, embedder, test.map((t) => ({ merchant: t.merchant, direction: t.amount < 0 ? "in" as const : "out" as const })), { except: testMerchants });
+  console.log(`hints for ${hints.size} of ${new Set(test.map((t) => normLabel(t.merchant))).size} test merchants`);
+}
+const reports = await runEval({ test, taxonomy, examples, providers, hardUsd: maxUsd, ladders, record: callLogger(db), ...(hints && { hints }) });
 const table = formatReport(reports);
 const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
 const out = join(reportsDir, `eval-${stamp}.md`);
 const errors = join(reportsDir, `eval-errors-${stamp}.md`);
-writeFileSync(out, `# Categorizer eval\n\nMonths: ${months.join(", ")}. Test pairs: ${estimate.pairs}.\n\n${table}\n`, "utf8");
+writeFileSync(out, `# Categorizer eval${hints ? " with similar-merchant hints" : ""}\n\nMonths: ${months.join(", ")}. Test pairs: ${estimate.pairs}.\n\n${table}\n`, "utf8");
 writeFileSync(errors, `# Categorizer eval misses (private)\n\n${formatMisses(reports)}\n`, "utf8");
 console.log(`${table}\n\nspent ${reports.reduce((s, r) => s + r.costUsd, 0).toFixed(4)} USD; report: ${out}; misses: ${errors}`);

@@ -54,6 +54,9 @@ export interface CategorizeDeps {
   batchSize?: number;
   concurrency?: number;
   signal?: AbortSignal;
+  /** Close known merchants for the new ones, keyed by `hintKey` (spec v10 E3a); a failure only drops the hints. */
+  hints?: (queries: Array<{ merchant: string; direction: "in" | "out" }>) => Promise<Map<string, string[]>>;
+  log?: (line: string) => void;
 }
 
 export interface CategorizeResult {
@@ -119,6 +122,20 @@ export async function categorize(rows: readonly CatRow[], deps: CategorizeDeps):
   }
   const known = new Set(deps.examples.map((e) => normLabel(e.merchant)));
   result.newMerchants = [...new Set(rest.filter((r) => !known.has(normLabel(r.merchant))).map((r) => r.merchant))].sort();
+  if (deps.hints) {
+    const direction = (r: CatRow) => (r.amount < 0 ? "in" as const : "out" as const);
+    const fresh = [...groups.values()].filter((g) => !known.has(normLabel(g.rows[0]!.merchant)));
+    try {
+      const hints = await deps.hints(fresh.map((g) => ({ merchant: g.rows[0]!.merchant, direction: direction(g.rows[0]!) })));
+      for (const g of fresh) {
+        const similar = hints.get(`${normLabel(g.rows[0]!.merchant)}\u0000${direction(g.rows[0]!)}`);
+        if (similar) g.prompt.similar = similar;
+      }
+      deps.log?.(`similar merchants: hints for ${fresh.filter((g) => g.prompt.similar).length} of ${fresh.length} new`);
+    } catch (e) {
+      deps.log?.(`similar merchants failed, no hints: ${String(e)}`);
+    }
+  }
 
   const cached = cachedBlock(deps.taxonomy, deps.examples);
   const accept = (g: Guess, group: Group) =>

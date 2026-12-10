@@ -7,3 +7,4 @@
 - Each report records models, cost and latency per run, so two reports can be compared by hand or diffed as JSON.
 - Rule: any change to the chat or guard prompts, the ladders or the intent schema is committed with the new report and a one-line comparison to the previous one in the commit message.
 - Cases and the eval ledger are invented; never a real amount, merchant or label seen in the owner's data.
+- Rule (2026-12-10): a cost quoted to the owner or written in a spec for an eval comes from the estimate output (`npm run eval` with no `run`, or the chat eval estimate), run first; never from memory.

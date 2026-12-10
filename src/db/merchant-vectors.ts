@@ -74,6 +74,31 @@ export async function syncMerchantVectors(db: Db, embedder: Embedder, rows: read
   return { added: missing.length, updated: known.length };
 }
 
+/** Hints start here (spec v10 E3a; study 2026-12-10: at 0.85 the owner's label is among the 3 nearest for 2 in 3). */
+export const HINT_MIN = 0.85;
+
+export const hintKey = (merchant: string, direction: Direction) => `${normLabel(merchant)}\u0000${direction}`;
+
+/**
+ * Up to k "name -> block / label" hints per merchant (one embed call for all names), keyed by `hintKey`. Merchants
+ * with no neighbour at `min` or more get none. `except` leaves known merchants out (the eval's test merchants).
+ */
+export async function similarHints(
+  db: Db, embedder: Embedder, queries: ReadonlyArray<{ merchant: string; direction: Direction }>,
+  options: { min?: number; k?: number; except?: ReadonlySet<string> } = {},
+): Promise<Map<string, string[]>> {
+  const unique = [...new Map(queries.map((q) => [hintKey(q.merchant, q.direction), q])).values()];
+  const out = new Map<string, string[]>();
+  if (!unique.length) return out;
+  const vectors = await embedder.embed(unique.map((q) => q.merchant), "embed");
+  for (const [i, q] of unique.entries()) {
+    const near = (await nearestMerchants(db, vectors[i]!, q.direction, options.k ?? 3, options.except))
+      .filter((n) => n.similarity >= (options.min ?? HINT_MIN) && n.merchant !== normLabel(q.merchant));
+    if (near.length) out.set(hintKey(q.merchant, q.direction), near.map((n) => `${n.name} -> ${n.category} / ${n.subcategory}`));
+  }
+  return out;
+}
+
 /**
  * The k nearest known merchants of one direction, closest first. `except` leaves a merchant out (the study asks each
  * month against the others). The index gives candidates; the exact cosine is computed for them.

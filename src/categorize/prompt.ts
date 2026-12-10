@@ -10,6 +10,8 @@ export interface PromptRow {
   amount: number;
   kind: string;
   source: string;
+  /** Known merchants spelled closest to this one, "name -> block / label" (spec v10 E3a); only for new merchants. */
+  similar?: string[];
 }
 
 export interface Example {
@@ -42,6 +44,15 @@ Rules:
 - When the merchant name gives no real clue, give your best guess with a low confidence. Never invent certainty.
 - Return only the structured output.`;
 
+/**
+ * Instructions when rows carry "similar" hints (spec v10 E3a). Hints are off in month runs since the 2026-12-10 eval
+ * (Haiku label 61.9% without, about 59% with), so the usual prompt stays byte-identical to before v10.
+ */
+export const SYSTEM_WITH_HINTS = SYSTEM.replace(
+  "- When the merchant name gives no real clue",
+  "- A row may carry \"similar\": confirmed merchants whose names are spelled closest to it, with their labels. Treat them as a hint only: a close name can be another branch of the same business, or a different business or purpose.\n- When the merchant name gives no real clue",
+);
+
 export function cachedBlock(taxonomy: Taxonomy, examples: readonly Example[]): string {
   const blocks = CATEGORIES.map((c) => `${c}: ${(taxonomy[c] ?? []).filter(Boolean).join(" | ")}`).join("\n");
   const shots = [...examples]
@@ -71,5 +82,5 @@ export type ModelOutput = z.infer<typeof outputSchema>;
 
 /** The one request shape used by the pipeline and the eval, so both measure the same prompt. */
 export function buildRequest(cached: string, rows: readonly PromptRow[]): CallRequest<ModelOutput> {
-  return { system: SYSTEM, cached, user: userBlock(rows), schema: outputSchema, effort: "low", maxTokens: 120 + 60 * rows.length, meta: { rows: rows.length } };
+  return { system: rows.some((r) => r.similar) ? SYSTEM_WITH_HINTS : SYSTEM, cached, user: userBlock(rows), schema: outputSchema, effort: "low", maxTokens: 120 + 60 * rows.length, meta: { rows: rows.length } };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { openDb } from "../../src/db/client.js";
-import { merchantKeys, nearestMerchants, syncMerchantVectors } from "../../src/db/merchant-vectors.js";
+import { hintKey, merchantKeys, nearestMerchants, similarHints, syncMerchantVectors } from "../../src/db/merchant-vectors.js";
 import type { TruthRow } from "../../src/eval/truth.js";
 import type { Embedder } from "../../src/providers/voyage.js";
 
@@ -53,5 +53,10 @@ describe("merchant vectors (spec v10 E2)", () => {
     expect(near[0]!.similarity).toBeGreaterThan(near[1]!.similarity);
     expect((await nearestMerchants(db, q!, "in", 3)).map((n) => n.subcategory)).toEqual(["החזרים"]);
     expect((await nearestMerchants(db, q!, "out", 3, new Set(["superone12"]))).map((n) => n.merchant)).not.toContain("superone12");
+
+    // Hints: close ones only, the merchant itself never, and nothing when only far ones exist.
+    const hints = await similarHints(db, e, [{ merchant: "Super One 99", direction: "out" }, { merchant: "Super One 12", direction: "out" }, { merchant: "Zzz", direction: "out" }]);
+    expect([...hints.entries()]).toEqual([[hintKey("Super One 99", "out"), ["Super One 12 -> מזון / סופר"]]]);
+    expect(await similarHints(db, e, [{ merchant: "Super One 99", direction: "out" }], { except: new Set(["superone12"]) })).toEqual(new Map());
   });
 });
