@@ -138,18 +138,41 @@ export interface Candidate {
   amount: number;
   category: string | null;
   subcategory: string | null;
+  /** Its month is closed (✓): shown, but the sheet is the place to change it (spec v11 S3). */
+  closed?: boolean;
 }
 
-/** Rows a correction can mean: same amount (either sign) and/or merchant words, within the last `days` days. */
+/**
+ * Where a correction looks back from (spec v11 S3, owner's option a): the start of the oldest month with rows that
+ * is not closed (✓), and never less than `days` days.
+ */
+export async function correctionStart(db: Db, today: string, days = 60): Promise<string> {
+  const r = await db.execute(`SELECT MIN(substr(t.date, 1, 7)) AS m FROM transactions t
+    WHERE t.excluded = 0 AND NOT EXISTS (SELECT 1 FROM month_runs m WHERE m.month = substr(t.date, 1, 7) AND m.stage = 'done')`);
+  const floor = String((await db.execute({ sql: "SELECT date(?, ?) AS d", args: [today, `-${days} days`] })).rows[0]!["d"]);
+  const open = r.rows[0]?.["m"];
+  return typeof open === "string" && `${open}-01` < floor ? `${open}-01` : floor;
+}
+
+/** At most this many rows; the picker shows them 6 at a time behind "📋 עוד". */
+export const CANDIDATE_LIMIT = 30;
+
+/** Rows a correction can mean: same amount (either sign) and/or merchant words, since `correctionStart`. */
 export async function findCandidates(db: Db, filter: { amount: number | null; words: string | null; date: string | null }, today: string, days = 60): Promise<Candidate[]> {
-  const where = ["excluded = 0", "date >= date(?, ?)", "date <= ?"];
-  const args: Array<string | number> = [today, `-${days} days`, today];
+  if (filter.amount === null && !filter.words) return [];
+  const where = ["excluded = 0", "date >= ?", "date <= ?"];
+  const args: Array<string | number> = [await correctionStart(db, today, days), today];
   if (filter.amount !== null) { where.push("abs(abs(amount) - ?) < 0.005"); args.push(Math.abs(filter.amount)); }
   if (filter.words) { where.push("merchant LIKE ?"); args.push(`%${filter.words.trim()}%`); }
   if (filter.date) { where.push("date = ?"); args.push(filter.date); }
-  if (filter.amount === null && !filter.words) return [];
-  const r = await db.execute({ sql: `SELECT id, txn_hash, date, merchant, amount, category, subcategory FROM transactions WHERE ${where.join(" AND ")} ORDER BY date DESC LIMIT 6`, args });
+  const r = await db.execute({
+    sql: `SELECT id, txn_hash, date, merchant, amount, category, subcategory,
+                 EXISTS (SELECT 1 FROM month_runs m WHERE m.month = substr(transactions.date, 1, 7) AND m.stage = 'done') AS closed
+          FROM transactions WHERE ${where.join(" AND ")} ORDER BY date DESC, id DESC LIMIT ${CANDIDATE_LIMIT}`,
+    args,
+  });
   return r.rows.map((row) => ({
+    closed: Number(row["closed"]) === 1,
     id: Number(row["id"]),
     txnHash: String(row["txn_hash"]),
     date: String(row["date"]),

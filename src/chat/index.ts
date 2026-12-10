@@ -149,18 +149,36 @@ export function createChat(deps: ChatDeps) {
       return;
     }
     const candidates = await findCandidates(deps.db, { amount: it.amount, words: it.merchantWords, date: it.date && ISO.test(it.date) ? it.date : null }, deps.today());
-    if (candidates.length === 0) { await deps.tg.sendMessage(chatId, "לא מצאתי שורה כזאת ב-60 הימים האחרונים."); return; }
+    if (candidates.length === 0) { await deps.tg.sendMessage(chatId, "לא מצאתי שורה כזאת בחודשים שעוד לא נסגרו."); return; }
     const payload: CorrectionPayload = { category: it.category, subcategory: (it.subcategory ?? "").trim(), candidates, chosen: candidates.length === 1 ? 0 : null };
     const id = await createPending(deps.db, chatId, user, "correction", payload);
     if (payload.chosen === null) {
-      await deps.tg.sendMessage(chatId, "לאיזו שורה התכוונת?", candidates.map((c, i) => [{ text: `${c.date} · ${c.merchant} · ${money(c.amount)}`, data: `r:${id}:${i}` }]));
+      const page = pickPage(id, candidates, 0);
+      await deps.tg.sendMessage(chatId, page.text, page.buttons);
       return;
     }
     await askScope(chatId, id, payload);
   }
 
+  /** Six rows a page, newest first, "📋 עוד" for the next six (spec v11 S3); 🔒 marks a closed month. */
+  const PAGE = 6;
+  function pickPage(id: number, candidates: Candidate[], page: number): { text: string; buttons: Buttons } {
+    const rows = candidates.slice(page * PAGE, page * PAGE + PAGE).map((c, i) => [{
+      text: `${c.closed ? "🔒 " : ""}${c.date} · ${c.merchant} · ${money(c.amount)}`, data: `r:${id}:${page * PAGE + i}`,
+    }]);
+    const more = candidates.length > (page + 1) * PAGE ? [[{ text: `📋 עוד (${candidates.length - (page + 1) * PAGE})`, data: `r:${id}:p${page + 1}` }]] : [];
+    return { text: "לאיזו שורה התכוונת?", buttons: [...rows, ...more] };
+  }
+
   async function askScope(chatId: number, id: number, p: CorrectionPayload, messageId?: number): Promise<void> {
     const c = p.candidates[p.chosen!]!;
+    if (c.closed) {
+      await finishPending(deps.db, id);
+      const text = `${c.date} · ${c.merchant} · ${money(c.amount)}\n${monthName(c.date.slice(0, 7))} כבר נסגר והגיליון הוחלף: את השורה הזאת מתקנים בגיליון עצמו.`;
+      if (messageId) await deps.tg.editMessage(chatId, messageId, text);
+      else await deps.tg.sendMessage(chatId, text);
+      return;
+    }
     const text = `${c.date} · ${c.merchant} · ${money(c.amount)}\n→ ${p.category} / ${p.subcategory}\nעל מה זה חל?`;
     const buttons: Buttons = [
       [{ text: "רק השורה הזאת", data: `s:${id}:row` }],
@@ -623,6 +641,11 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
 
     if (p.kind === "correction") {
       const c = p.payload as unknown as CorrectionPayload;
+      if (op === "r" && b?.startsWith("p")) {
+        const page = pickPage(id, c.candidates, Number(b.slice(1)));
+        await deps.tg.editMessage(chatId, msgId, page.text, page.buttons);
+        return;
+      }
       if (op === "r") {
         const next = { ...c, chosen: Number(b) };
         if (!next.candidates[next.chosen]) return;

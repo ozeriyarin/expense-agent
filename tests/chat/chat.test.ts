@@ -399,6 +399,25 @@ describe("corrections and questions", () => {
     return s;
   }
 
+  it("looks back to the oldest open month, pages by 6, and leaves a closed month's row alone (spec v11 S3)", async () => {
+    const { db, tg, say, tap } = await setup({ "ה-42 זה מאפיה": { intent: "correction", amount: 42, category: SUPER, subcategory: "מאפיה" } });
+    const dates = ["2026-11-01", "2026-11-03", "2026-11-05", "2026-11-07", "2026-11-09", "2026-11-11", "2026-10-15", "2026-09-05", "2026-07-10"];
+    for (const [i, d] of dates.entries()) {
+      await db.execute({ sql: "INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind, category, subcategory) VALUES (?, 'cal', '0000', ?, ?, 42, 'ILS', 'purchase', ?, 'בתי קפה')", args: [`w${i}`, d, `עסק ${i}`, FUN] });
+    }
+    await db.execute("INSERT INTO month_runs (month, stage) VALUES ('2026-10', 'done'), ('2026-07', 'done')");
+    await say("ה-42 זה מאפיה");
+    const first = tg.sent.at(-1)!.buttons!.flat();
+    expect(first.map((b) => b.data)).toEqual(["r:1:0", "r:1:1", "r:1:2", "r:1:3", "r:1:4", "r:1:5", "r:1:p1"]);
+    expect(first.at(-1)!.text).toBe("📋 עוד (2)"); // September is open, so it is searched though it is 76 days back; July is not
+    await tap("r:1:p1");
+    const second = tg.edits.at(-1)!.buttons!.flat().map((b) => b.text);
+    expect(second).toEqual([`🔒 2026-10-15 · עסק 6 · 42 ₪`, `2026-09-05 · עסק 7 · 42 ₪`]);
+    await tap("r:1:6");
+    expect(tg.edits.at(-1)!.text).toMatch(/אוקטובר 2026 כבר נסגר/);
+    expect((await db.execute("SELECT subcategory FROM transactions WHERE txn_hash = 'w6'")).rows[0]!["subcategory"]).toBe("בתי קפה");
+  });
+
   it("finds the row, asks which one and the scope, then saves a rule and moves the row", async () => {
     const { db, tg, say, tap } = await withRows({ "ה-75 זה מאפיה": { intent: "correction", amount: 75, category: SUPER, subcategory: "מאפיה" } });
     await say("ה-75 זה מאפיה");
