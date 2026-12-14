@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { dedup, type DedupedTransaction } from "../dedup/index.js";
 import { parseExport, type ParseResult } from "../parsers/index.js";
+import { isPdf, parsePdfExport } from "../parsers/pdf.js";
 import type { Db } from "./client.js";
 
 export interface ImportSummary {
@@ -31,7 +32,7 @@ export async function importFiles(db: Db, files: ReadonlyArray<string | ExportFi
     const buf = typeof f === "string" ? readFileSync(f) : Buffer.from(f.bytes);
     const hash = sha(buf);
     const existing = await db.execute({ sql: "SELECT id FROM imports WHERE file_hash = ?", args: [hash] });
-    parsed.push({ path, hash, result: parseExport(buf), skipped: existing.rows.length > 0 });
+    parsed.push({ path, hash, result: isPdf(buf) ? await parsePdfExport(buf) : parseExport(buf), skipped: existing.rows.length > 0 });
   }
 
   const statementTotals = parsed.flatMap((p) => (p.result.statementTotal === null ? [] : [{ source: p.result.source, total: p.result.statementTotal }]));
@@ -85,7 +86,7 @@ export async function importFiles(db: Db, files: ReadonlyArray<string | ExportFi
     files: parsed.map((p) => ({ file: basename(p.path), source: p.result.source, account: p.result.account, rows: p.result.transactions.length, skipped: p.skipped })),
     inserted,
     alreadyPresent,
-    problems: deduped.problems,
+    problems: [...deduped.problems, ...parsed.flatMap((p) => p.result.warnings.filter((w) => w.includes("do not add up")).map((w) => `${basename(p.path)}: ${w}`))],
     stats: deduped.stats,
   };
 }

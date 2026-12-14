@@ -38,6 +38,10 @@ call made. Running it again continues where it stopped, like the month run. No d
 ## L6 January to March
 The owner downloads the exports (statements billed February to April, bank movements January to March) into the
 exports folder; `npm run import` stores them, then L1 to L4 as for any month.
+Amended 2026-12-14 (owner: "build the pdf for those"): the card statements came as 14 Isracard PDFs (billed January
+to April 2026), so `npm run import` also reads that PDF layout (src/parsers/isracard-pdf.ts, `unpdf` for the text
+positions). Every statement's rows must add up to its printed totals, or the import reports it. The labels still come
+from the sheet; the PDF only supplies the rows.
 
 ## Cost
 Estimate first, per month. Expected about 0.3 USD for the six months together (the model sees only the leftovers).

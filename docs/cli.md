@@ -56,8 +56,10 @@ Creates the app folder and saves the refresh token to a file in EXPENSE_DATA_DIR
 ## npm run import
 DATABASE_URL from .env or the environment.
 ```
-npm run import -- <file.xlsx ...>      (same as: npx tsx src/cli/import.ts <file.xlsx ...>)
+npm run import -- <file.xlsx|file.pdf ...>      (same as: npx tsx src/cli/import.ts <file ...>)
 ```
+PDFs: Isracard monthly statements only (spec v13 L6); a statement whose rows do not add up to its printed totals is
+reported under "problems".
 
 ## npm run label
 Months the owner filled by hand, labelled from the sheet (spec v13). The sheet is only read, never written.
