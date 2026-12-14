@@ -68,6 +68,7 @@ npm run label -- <YYYY-MM> --estimate          rows from the sheet, by rules, fo
 npm run label -- <YYYY-MM> [--max-usd 0.3]     label (or continue): sheet, then the month steps up to questions
 npm run label -- <YYYY-MM> --close             close the month even though some sheet lines differ (after review)
 ```
+In PowerShell quote the separator (`npm run label '--' 2026-04 --estimate`): a bare `--` is dropped and npm takes the flags as its own, so `--estimate` runs the real label.
 A month closes on its own when no question is open and every sheet line equals its labelled rows. Env as for
 `npm run month`.
 
