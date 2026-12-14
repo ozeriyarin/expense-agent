@@ -92,6 +92,8 @@ export function parseIsracardPdf(items: readonly PdfItem[]): ParseResult {
   let net = 0;
   let totals = 0;
   let lastTotal = "";
+  let lastGross = 0;
+  let pending: Transaction[] = [];
   let table: { table: Table; columns: Column[] } | null = null;
 
   rows.forEach((row, n) => {
@@ -109,9 +111,12 @@ export function parseIsracardPdf(items: readonly PdfItem[]): ParseResult {
       const v = at >= 0 ? words.slice(at + 1).map(numberOf).find((x) => x !== null) ?? null : null;
       const key = `${words[at]}|${v}`;
       if (v === null) return;
-      if (line.includes("בניכוי")) { net += v - (Number(lastTotal.split("|")[1]) || 0); return; }
+      if (line.includes("בניכוי")) { net += v - lastGross; return; }
       if (key === lastTotal) return;
-      gross += v; net += v; totals += 1; lastTotal = key;
+      gross += v; net += v; totals += 1; lastTotal = key; lastGross = v;
+      // The rows above a total are charged on its date (statements can hold several charge dates).
+      for (const t of pending) t.billingDate = isoOf(words[at]!);
+      pending = [];
       return;
     }
     lastTotal = "";
@@ -126,12 +131,13 @@ export function parseIsracardPdf(items: readonly PdfItem[]): ParseResult {
     const symbol = (cells.get("original") ?? []).map((i) => i.str.trim()).find((s) => s in CURRENCY);
     const details = text(cells.get("details"));
     transactions.push({
-      source: "isracard", account, date, billingDate, merchant, amount: value, currency: "ILS",
+      source: "isracard", account, date, billingDate: null, merchant, amount: value, currency: "ILS",
       originalAmount: deal !== null && deal !== value ? deal : null,
       originalCurrency: deal !== null && deal !== value ? (table.table === "abroad" && symbol ? CURRENCY[symbol]! : "ILS") : null,
       kind: kindOf(merchant, text(cells.get("card")) + text(cells.get("type")), details, value),
       reference: null, notes: details || null, provisional: false, row: n + 1,
     });
+    pending.push(transactions[transactions.length - 1]!);
   });
   for (const t of transactions) { t.account = account; t.billingDate ??= billingDate; }
   if (!transactions.length) warnings.push("no transaction rows found");

@@ -59,11 +59,17 @@ export interface LabelResult extends MonthResult {
   diffs: SheetDiff[];
 }
 
+/** The owner's sheet runs to the 10th of the next month, so a month is over on the 11th. */
+export function monthOver(month: string): string {
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  return m === 12 ? `${y + 1}-01-11` : `${y}-${String(m + 1).padStart(2, "0")}-11`;
+}
+
 interface Prepared { lines: SheetLine[]; unreadable: number; rows: MonthRow[]; report: ReturnType<typeof sheetLabels> }
 
 /** Refuses a month that is not over, already closed, in a month run, without rows, or with an empty sheet. */
 async function prepare(month: string, deps: LabelDeps): Promise<Prepared | MonthResult> {
-  if (month >= deps.today.slice(0, 7)) return { stage: "book", message: `${month} is not over; only finished months the owner filled by hand are labelled from the sheet.` };
+  if (deps.today < monthOver(month)) return { stage: "book", message: `${month} is not over; only finished months the owner filled by hand are labelled from the sheet.` };
   const run = await deps.db.execute({ sql: "SELECT stage FROM month_runs WHERE month = ?", args: [month] });
   const stage = run.rows[0] ? String(run.rows[0]["stage"]) : null;
   if (stage === "done") return { stage: "done", message: `${monthName(month)} is already closed.` };

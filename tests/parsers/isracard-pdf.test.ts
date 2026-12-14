@@ -18,8 +18,8 @@ function statement(): PdfItem[] {
   // domestic table: a standing order, an installment, a total for one charge date, a row after it, then page 2
   row(1, 298, [["תאריך", 524], ["כרטיס", 478], ["שם", 442], ["בית", 429], ["עסק", 414], ["ענף", 356], ["סכום", 305], ["סכום", 262], ["פירוט", 218], ["נוסף", 197]]);
   row(1, 280, [["03/01/26", 524], ["ה.", 478], ["קבע", 465], ["ביטוח", 442], ["בדיוני", 420], ["ביטוח", 356], ["50.00", 305], ["50.00", 262]]);
-  row(1, 270, [["01/01/26", 524], ["חנות", 442], ["ריהוט", 425], ["בית", 356], ["900.00", 305], ["300.00", 262], ["תשלום", 218], ["1", 197], ["מתוך", 190], ["3", 175]]);
   row(1, 250, [["סה\"כ", 518], ["חיוב", 496], ["לתאריך", 460], ["15/01/26", 420], ["50.00", 262]]);
+  row(1, 245, [["01/01/26", 524], ["חנות", 442], ["ריהוט", 425], ["בית", 356], ["900.00", 305], ["300.00", 262], ["תשלום", 218], ["1", 197], ["מתוך", 190], ["3", 175]]);
   row(1, 240, [["20/01/26", 524], ["קפה", 442], ["בדיוני", 425], ["מסעדות", 356], ["-12.00", 305], ["-12.00", 262]]);
   row(2, 760, [["תאריך", 524], ["כרטיס", 478], ["שם", 442], ["בית", 429], ["עסק", 414], ["ענף", 356], ["סכום", 305], ["סכום", 262], ["פירוט", 218], ["נוסף", 197]]);
   row(2, 740, [["25/01/26", 524], ["סופר", 442], ["בדיוני", 425], ["מזון", 356], ["1,000.00", 305], ["1,000.00", 262]]);
@@ -42,8 +42,24 @@ describe("Isracard statement PDF (spec v13 L6)", () => {
       ["2026-01-20", "קפה בדיוני", -12, "refund", null, null],
       ["2026-01-25", "סופר בדיוני", 1000, "purchase", null, null],
     ]);
-    expect(r.transactions.every((t) => t.billingDate === "2026-02-10" && t.source === "isracard")).toBe(true);
+    expect(r.transactions.map((t) => t.billingDate)).toEqual(["2026-02-10", "2026-01-15", "2026-02-10", "2026-02-10", "2026-02-10"]);
+    expect(r.transactions.every((t) => t.source === "isracard")).toBe(true);
     expect(r.statementTotal).toBe(35 + 50 + 1283);
+  });
+
+  it("nets a discount line even when a row sits between it and its gross total", () => {
+    const items = statement();
+    const discount = items.filter((i) => i.page === 2 && i.y === 680);
+    for (const i of discount) i.y = 660;
+    items.push({ str: "x", x: 0, y: 670, width: 1, page: 2 });
+    expect(parseIsracardPdf(items).statementTotal).toBe(35 + 50 + 1283);
+  });
+
+  it("dates rows after the last total by the statement header", () => {
+    const items = statement().filter((i) => !(i.page === 2 && i.y >= 680 && i.y <= 700));
+    const r = parseIsracardPdf(items);
+    expect(r.transactions.at(-1)!.billingDate).toBe("2026-02-10");
+    expect(r.warnings).toContain("rows do not add up to the printed totals");
   });
 
   it("warns when the rows do not add up to the printed totals", () => {

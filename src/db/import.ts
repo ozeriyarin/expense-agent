@@ -86,7 +86,7 @@ export async function importFiles(db: Db, files: ReadonlyArray<string | ExportFi
     files: parsed.map((p) => ({ file: basename(p.path), source: p.result.source, account: p.result.account, rows: p.result.transactions.length, skipped: p.skipped })),
     inserted,
     alreadyPresent,
-    problems: [...deduped.problems, ...parsed.flatMap((p) => p.result.warnings.filter((w) => w.includes("do not add up")).map((w) => `${basename(p.path)}: ${w}`))],
+    problems: [...deduped.problems, ...parsed.flatMap((p) => p.result.warnings.filter((w) => w.includes("do not add up") || w.includes("no transaction rows")).map((w) => `${basename(p.path)}: ${w}`))],
     stats: deduped.stats,
   };
 }

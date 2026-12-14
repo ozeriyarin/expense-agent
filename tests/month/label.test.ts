@@ -8,7 +8,7 @@ import { createCore, type Ladder, type Step } from "../../src/core/index.js";
 import { openDb } from "../../src/db/client.js";
 import { loadEvalSet } from "../../src/eval/dataset.js";
 import { loadMonthRows, type MonthRow } from "../../src/month/index.js";
-import { estimateLabel, labelMonth, saveSheetLabels, sheetCheck, sheetLabels, type LabelDeps } from "../../src/month/label.js";
+import { estimateLabel, labelMonth, monthOver, saveSheetLabels, sheetCheck, sheetLabels, type LabelDeps } from "../../src/month/label.js";
 import { LocalStore } from "../../src/store/index.js";
 import { BrainProvider } from "../fixtures/brain-provider.js";
 
@@ -22,6 +22,11 @@ const row = (merchant: string, amount: number, extra: Partial<MonthRow> = {}): M
 });
 
 describe("labels from the owner's sheet (spec v13)", () => {
+  it("counts a month as over on the 11th of the next one, when its sheet closes", () => {
+    expect(monthOver("2026-11")).toBe("2026-12-11");
+    expect(monthOver("2026-12")).toBe("2027-01-11");
+  });
+
   it("labels only unlabelled, counted file rows the sheet names unambiguously", () => {
     const a = row("סופר א", 10);
     const b = row("חנות ב", 25);
