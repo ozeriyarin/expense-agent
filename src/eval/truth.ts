@@ -67,8 +67,10 @@ export function snapshotOf(ws: WorkSheet): SheetSnapshot {
   return snap;
 }
 
-export interface TruthReport {
+export interface TruthReport<T extends Transaction = Transaction> {
   truth: TruthRow[];
+  /** Which row each truth row came from, with its sheet line (spec v13 L1 writes labels by row). */
+  matched: Array<{ row: T; category: string; subcategory: string }>;
   components: number;
   /** Components whose amount fits rows of different merchants: skipped, never guessed. */
   ambiguous: number;
@@ -79,11 +81,12 @@ export interface TruthReport {
 const close = (a: number, b: number) => Math.abs(a - b) < 0.005;
 
 /** Matches each formula component to one same-value transaction, only when unambiguous, until nothing changes. */
-export function matchTruth(month: string, rows: readonly Transaction[], lines: readonly SheetLine[]): TruthReport {
+export function matchTruth<T extends Transaction>(month: string, rows: readonly T[], lines: readonly SheetLine[]): TruthReport<T> {
   const comps = lines.flatMap((line) => line.components.map((value) => ({ line, value })));
-  const used = new Set<Transaction>();
+  const used = new Set<T>();
   const done = new Set<number>();
   const truth: TruthRow[] = [];
+  const matched: TruthReport<T>["matched"] = [];
   let progress = true;
   while (progress) {
     progress = false;
@@ -101,6 +104,7 @@ export function matchTruth(month: string, rows: readonly Transaction[], lines: r
       done.add(i);
       progress = true;
       truth.push({ month, date: t.date, merchant: t.merchant, amount: t.amount, kind: t.kind, source: t.source, category: c.line.category, subcategory: c.line.subcategory });
+      matched.push({ row: t, category: c.line.category, subcategory: c.line.subcategory });
     });
   }
   let ambiguous = 0;
@@ -111,5 +115,5 @@ export function matchTruth(month: string, rows: readonly Transaction[], lines: r
     else unmatched += 1;
   });
   truth.sort((a, b) => a.date.localeCompare(b.date) || a.merchant.localeCompare(b.merchant));
-  return { truth, components: comps.length, ambiguous, unmatched };
+  return { truth, matched, components: comps.length, ambiguous, unmatched };
 }
