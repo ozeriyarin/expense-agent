@@ -128,7 +128,8 @@ describe("help and the / menu (spec v9 H1-H3)", () => {
     const { brain, tg, say } = await setup({}, [], new Map(), undefined, url);
     await say("דשבורד");
     await say("/dashboard");
-    expect(tg.appButtons.map((b) => [b.chatId, b.url])).toEqual([[5, url], [5, url]]);
+    await say("/dashboard 2025");
+    expect(tg.appButtons.map((b) => [b.chatId, b.url])).toEqual([[5, url], [5, url], [5, url]]);
     expect(brain.calls).toEqual([]);
     const pc = await setup({});
     await pc.say("/dashboard");

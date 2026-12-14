@@ -85,6 +85,20 @@ describe("dashboard API (spec v14 D1, D4)", () => {
     expect(mar.labels[0]!.charges.map((c) => c.merchant)).toEqual(["Shop A", "Shop B"]);
   });
 
+  it("detail: an open month's rows with no label are found under \"ללא שם\", as the month view lists them", async () => {
+    const { db, api } = await setup();
+    await db.execute({
+      sql: `INSERT INTO transactions (txn_hash, source, account, date, merchant, amount, currency, kind, category, subcategory)
+            VALUES ('hx', 'cal', 'x', '2026-03-09', 'Kiosk', 12, 'ILS', 'purchase', ?, NULL)`,
+      args: [FOOD],
+    });
+    const m = (await api("month", "month=2026-03")).json as MonthView;
+    expect(m.blocks.find((b) => b.category === FOOD)!.labels).toContainEqual({ label: "ללא שם", total: 12 });
+    const d = (await api("detail", `month=2026-03&category=${encodeURIComponent(FOOD)}&label=${encodeURIComponent("ללא שם")}`)).json as MonthDetail;
+    expect(d.labels.map((l) => [l.label, l.charges.map((c) => c.merchant)])).toEqual([["ללא שם", ["Kiosk"]]]);
+    expect(d.total).toBe(12);
+  });
+
   it("trend: this year's months and the same month last year, null where a month is missing", async () => {
     const { api } = await setup();
     const block = (await api("trend", `year=2026&category=${encodeURIComponent(FOOD)}`)).json as TrendView;

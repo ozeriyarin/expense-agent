@@ -69,9 +69,9 @@ const actions = monthActions({
 });
 // The dashboard Mini App (spec v14): same service, same allow-list; a failed menu button only loses the button.
 const dashboardUrl = `${serviceUrl.replace(/\/+$/, "")}/app`;
-for (const chatId of allowed.keys()) {
-  await tg.setMenuButton(chatId, "📊 דשבורד", dashboardUrl).catch((e: unknown) => log("telegram.menu_button_failed", { message: String(e) }));
-}
+// Not awaited: a slow Telegram must not hold up the port bind.
+void Promise.all([...allowed.keys()].map((chatId) =>
+  tg.setMenuButton(chatId, "📊 דשבורד", dashboardUrl).catch((e: unknown) => log("telegram.menu_button_failed", { message: String(e) }))));
 const scripts = await loadScripts(new URL("../web/", import.meta.url));
 if (!scripts.has("main.js")) log("app.page_missing", {});
 const app = appRoutes({

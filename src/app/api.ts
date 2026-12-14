@@ -103,18 +103,21 @@ export function appApi(deps: AppDeps) {
     if (path === "year" || path === "trend") {
       const y = q.get("year") ?? deps.today().slice(0, 4);
       if (!YEAR.test(y)) return bad("year");
-      await deps.refreshLedger?.();
-      if (path === "year") return { status: 200, json: await year(Number(y)) };
+      // Only the views' first loads re-check the workbook; taps that follow use what is in memory.
+      if (path === "year") { await deps.refreshLedger?.(); return { status: 200, json: await year(Number(y)) }; }
       if (!category) return bad("category");
       return { status: 200, json: await trend(Number(y), category, label) };
     }
     if (path === "month" || path === "detail") {
       const m = q.get("month") ?? "";
       if (!MONTH.test(m)) return bad("month");
-      await deps.refreshLedger?.();
-      if (path === "month") return { status: 200, json: await month(m) };
+      if (path === "month") { await deps.refreshLedger?.(); return { status: 200, json: await month(m) }; }
       if (!category) return bad("category");
-      return { status: 200, json: await monthDetail(db, deps.ledger, deps.terms, m, category, label) };
+      // The whole block, then one label by name: rows with no label are grouped as "ללא שם", as the month view shows them.
+      const d = await monthDetail(db, deps.ledger, deps.terms, m, category, null);
+      if (label === null) return { status: 200, json: d };
+      const labels = d.labels.filter((l) => l.label === label);
+      return { status: 200, json: { ...d, labels, total: Math.round(labels.reduce((s, l) => s + l.total, 0) * 100) / 100 } };
     }
     return { status: 404, json: { error: "not found" } };
   };

@@ -345,7 +345,7 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     const text = fromSlash(raw, year);
     if (text === null) { await deps.tg.sendMessage(chatId, "כתבו \"פירוט\" ואחריו שורה או בלוק, ואפשר גם חודש: \"פירוט מסעדות נובמבר\"."); return; }
     if (text === "שאלות" || text === "/questions") { await sendQuestions(chatId); return; }
-    if (/^ה?דשבורד[?!.]*$/.test(text.trim())) {
+    if (/^ה?דשבורד(?:[?!.]*$|\s)/.test(text.trim())) {
       if (deps.dashboardUrl) await deps.tg.sendAppButton(chatId, "📊 הדשבורד: השנה, החודש, התקציב והמגמות.", "📊 פתיחה", deps.dashboardUrl);
       else await deps.tg.sendMessage(chatId, "הדשבורד נפתח רק מהבוט בענן.");
       return;

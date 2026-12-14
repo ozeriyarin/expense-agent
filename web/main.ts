@@ -34,18 +34,26 @@ const view = document.getElementById("view")!;
 const tabs = document.getElementById("tabs")!;
 
 class Unauthorized extends Error {}
+/** Thrown when another tab was opened while this answer was on its way, so an old view never covers a new one. */
+class Stale extends Error {}
+// Each go() bumps this; fetches are the views' only waits, so checking it after each one is enough.
+let loading = 0;
 async function api<T>(path: string, params: Record<string, string | null>): Promise<T> {
+  const at = loading;
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== null) q.set(k, v);
   const res = await fetch(`/api/${path}?${q}`, { headers: { "x-telegram-init-data": tg?.initData ?? "" } });
   if (res.status === 401) throw new Unauthorized();
   if (!res.ok) throw new Error(String(res.status));
-  return (await res.json()) as T;
+  const body = (await res.json()) as T;
+  if (at !== loading) throw new Stale();
+  return body;
 }
 
 function show(...nodes: Array<Node | string>): void { view.replaceChildren(...nodes); }
 function message(text: string): void { show(el("p", { class: "hint" }, text)); }
 function failed(error: unknown): void {
+  if (error instanceof Stale) return;
   message(error instanceof Unauthorized ? "אין גישה או שהחיבור ישן. סגרו ופתחו שוב מהבוט." : "משהו נכשל בטעינה. נסו שוב בעוד רגע.");
 }
 
@@ -66,6 +74,7 @@ const filled = (y: YearView) => y.months.filter((m) => m.source !== "missing").m
 
 function go(next: Tab): void {
   tab = next;
+  loading += 1;
   for (const b of tabs.querySelectorAll("button")) b.classList.toggle("on", b.dataset["tab"] === next);
   message("טוען…");
   const run = { year: yearView, month: monthView, budget: budgetView, trend: trendView }[next];
