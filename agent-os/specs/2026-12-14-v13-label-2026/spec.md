@@ -26,7 +26,8 @@ and rows labelled to a line the sheet does not have, are listed in the run's out
 decides per difference (usually: a leftover the model filed elsewhere).
 
 ## L4 The month counts as closed
-When no question is open, the month is marked closed (`month_runs` stage `done`, summary "labelled from the sheet").
+When no question is open and L3 lists no difference, the month is marked closed; with differences it closes only on
+`--close`, after the owner has gone through them (added in task 2, so a difference is never closed unseen). Closed means `month_runs` stage `done`, summary "labelled from the sheet".
 So the monthly run never rewrites it, and chat corrections show its rows as 🔒 (the sheet stays the truth for it).
 
 ## L5 How it runs

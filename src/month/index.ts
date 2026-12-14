@@ -267,6 +267,23 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
   log(`import: ${files.length} files, ${imported.inserted} new rows, ${imported.alreadyPresent} already present, ${imported.stats.overlaps} overlapping lines counted once`);
   await setStage(db, month, "import");
 
+  const stopped = await fileMonth(month, deps);
+  if (stopped) return stopped;
+  const rows = await loadMonthRows(db, month);
+
+  // 5. Plan the sheet and run the gate on the month's rows and the files that hold them.
+  const book = Buffer.from(await deps.books.read(workbook));
+  const wb = XLSX.read(book, { type: "buffer", cellFormula: true });
+  const sheetName = sheetNameOf(month);
+  const ws = wb.Sheets[sheetName];
+  if (!ws) return { stage: "gate", message: `The workbook has no sheet ${sheetName}.` };
+  return planAndReview(month, deps, { run, workbook, files, rows, book, wb, ws, sheetName });
+}
+
+/** Steps 2-4 of a month run: chat merge, past months, the categorizer, questions; a result when the run must stop. */
+export async function fileMonth(month: string, deps: MonthDeps): Promise<MonthResult | null> {
+  const log = deps.log ?? (() => {});
+  const { db } = deps;
   // 2. Chat rows meet their bank and card rows: exact ones merge, the rest become questions.
   const chatMerge = await mergeChatRows(db, month);
   if (chatMerge.merged || chatMerge.asked) log(`chat rows: ${chatMerge.merged} merged with file rows, ${chatMerge.asked} asked`);
@@ -302,13 +319,23 @@ export async function runMonth(month: string, deps: MonthDeps): Promise<MonthRes
     const sent = deps.notify ? await deps.notify.questions(open) : 0;
     return { stage: "questions", message: sent ? `${open.length} open questions sent to Telegram. Answer them, then run again.` : `${open.length} open questions. Answer them (npm run questions), then run again.` };
   }
+  return null;
+}
 
-  // 5. Plan the sheet and run the gate on the month's rows and the files that hold them.
-  const book = Buffer.from(await deps.books.read(workbook));
-  const wb = XLSX.read(book, { type: "buffer", cellFormula: true });
-  const sheetName = sheetNameOf(month);
-  const ws = wb.Sheets[sheetName];
-  if (!ws) return { stage: "gate", message: `The workbook has no sheet ${sheetName}.` };
+interface PlanInput {
+  run: Awaited<ReturnType<typeof getRun>>;
+  workbook: string;
+  files: ExportFile[];
+  rows: MonthRow[];
+  book: Buffer;
+  wb: XLSX.WorkBook;
+  ws: XLSX.WorkSheet;
+  sheetName: string;
+}
+
+/** Steps 5-6: slot plan, gate, review copy. */
+async function planAndReview(month: string, deps: MonthDeps, { run, workbook, files, rows, book, wb, ws, sheetName }: PlanInput): Promise<MonthResult> {
+  const { db } = deps;
   const prevName = HEBREW_MONTHS[(Number(month.slice(5, 7)) + 10) % 12]!;
   const reference = month.endsWith("-01") || !wb.Sheets[prevName] ? {} : snapshotOf(wb.Sheets[prevName]!);
   const lines = linesOf(rows);

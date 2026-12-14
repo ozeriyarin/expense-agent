@@ -59,6 +59,16 @@ DATABASE_URL from .env or the environment.
 npm run import -- <file.xlsx ...>      (same as: npx tsx src/cli/import.ts <file.xlsx ...>)
 ```
 
+## npm run label
+Months the owner filled by hand, labelled from the sheet (spec v13). The sheet is only read, never written.
+```
+npm run label -- <YYYY-MM> --estimate          rows from the sheet, by rules, for the model, and the cost; no write, no call
+npm run label -- <YYYY-MM> [--max-usd 0.3]     label (or continue): sheet, then the month steps up to questions
+npm run label -- <YYYY-MM> --close             close the month even though some sheet lines differ (after review)
+```
+A month closes on its own when no question is open and every sheet line equals its labelled rows. Env as for
+`npm run month`.
+
 ## npm run latency
 Speed report (spec v11 S4). No API call.
 ```
