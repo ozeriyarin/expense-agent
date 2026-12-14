@@ -4,8 +4,8 @@ import type { Db } from "../db/client.js";
 import type { TelegramApi, TgUpdate } from "../telegram/api.js";
 
 // The cloud entry (spec v6-deploy D3-D6, D12): routes are listed in docs/design-notes.md.
-export interface ServerRequest { method: string; path: string; headers: Record<string, string | undefined>; body: string }
-export interface ServerResponse { status: number; body: string }
+export interface ServerRequest { method: string; path: string; headers: Record<string, string | undefined>; body: string; /** The raw search string, no "?". */ query?: string }
+export interface ServerResponse { status: number; body: string; /** Default: plain text. */ headers?: Record<string, string> }
 
 export type MonthTask = { month: string; chatId: number };
 export type Task = ({ kind: "month" } & MonthTask) | ({ kind: "approve" } & MonthTask) | { kind: "remind" };
@@ -18,6 +18,8 @@ export interface ServerDeps {
   verifyTaskToken: (token: string) => Promise<boolean>;
   tasks: { month: (t: MonthTask) => Promise<void>; approve: (t: MonthTask) => Promise<void>; remind: () => Promise<void> };
   log?: (event: string, data: Record<string, unknown>) => void;
+  /** The dashboard's GET routes (spec v14 D1); null when the path is not one of them. */
+  app?: (req: ServerRequest) => Promise<ServerResponse | null>;
 }
 
 export const MAX_BODY_BYTES = 1024 * 1024;
@@ -78,6 +80,10 @@ export function createHandler(deps: ServerDeps): (req: ServerRequest) => Promise
     if (req.method === "POST" && req.path === "/telegram") return telegram(req);
     const name = req.method === "POST" ? /^\/tasks\/(month|approve|remind)$/.exec(req.path)?.[1] : undefined;
     if (name) return task(name, req);
+    if (req.method === "GET" && deps.app) {
+      const r = await deps.app(req);
+      if (r) return r;
+    }
     return reply(404);
   };
 }
@@ -137,9 +143,12 @@ export function serve(handler: (req: ServerRequest) => Promise<ServerResponse>, 
     req.on("end", () => {
       if (tooBig) return;
       const headers = Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
-      const path = (req.url ?? "/").split("?")[0]!;
-      handler({ method: req.method ?? "GET", path, headers, body: Buffer.concat(chunks).toString("utf8") })
-        .then((r) => res.writeHead(r.status, { "content-type": "text/plain; charset=utf-8" }).end(r.body))
+      const url = req.url ?? "/";
+      const at = url.indexOf("?");
+      const path = at < 0 ? url : url.slice(0, at);
+      const query = at < 0 ? "" : url.slice(at + 1);
+      handler({ method: req.method ?? "GET", path, query, headers, body: Buffer.concat(chunks).toString("utf8") })
+        .then((r) => res.writeHead(r.status, r.headers ?? { "content-type": "text/plain; charset=utf-8" }).end(r.body))
         .catch((error: unknown) => {
           log("server.error", { path, message: error instanceof Error ? error.message : String(error) });
           if (!res.headersSent) res.writeHead(500).end();

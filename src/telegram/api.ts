@@ -41,6 +41,8 @@ export interface TelegramApi {
   sendDocument(chatId: number, file: { name: string; bytes: Uint8Array }, caption?: string): Promise<TgMessage>;
   /** The bytes of a file the owner sent (Telegram serves files up to 20 MB). */
   downloadFile(fileId: string): Promise<Uint8Array>;
+  /** A message with one button that opens a Mini App at `url` (spec v14 D3). */
+  sendAppButton(chatId: number, text: string, button: string, url: string): Promise<TgMessage>;
 }
 
 const markup = (buttons?: Buttons) =>
@@ -102,6 +104,15 @@ export class BotApi implements TelegramApi {
     await this.call("setMyCommands", { commands });
   }
 
+  sendAppButton(chatId: number, text: string, button: string, url: string): Promise<TgMessage> {
+    return this.call("sendMessage", { chat_id: chatId, text, reply_markup: { inline_keyboard: [[{ text: button, web_app: { url } }]] } });
+  }
+
+  /** The menu button beside the message box of one private chat opens the Mini App (spec v14 D3). */
+  async setMenuButton(chatId: number, text: string, url: string): Promise<void> {
+    await this.call("setChatMenuButton", { chat_id: chatId, menu_button: { type: "web_app", text, web_app: { url } } });
+  }
+
   /** Back to polling (the PC bot); the cloud sets it again with its deploy step. */
   async deleteWebhook(): Promise<void> {
     await this.call("deleteWebhook", { drop_pending_updates: false });
@@ -158,6 +169,11 @@ export class FakeTelegram implements TelegramApi {
   async sendDocument(chatId: number, file: { name: string; bytes: Uint8Array }, caption?: string): Promise<TgMessage> {
     this.documents.push({ chatId, name: file.name, bytes: file.bytes, ...(caption && { caption }) });
     return { message_id: this.nextId++, chat: { id: chatId } };
+  }
+  readonly appButtons: Array<{ chatId: number; text: string; button: string; url: string }> = [];
+  async sendAppButton(chatId: number, text: string, button: string, url: string): Promise<TgMessage> {
+    this.appButtons.push({ chatId, text, button, url });
+    return { message_id: this.nextId++, chat: { id: chatId }, text };
   }
   async downloadFile(fileId: string): Promise<Uint8Array> {
     const bytes = this.files.get(fileId);

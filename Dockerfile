@@ -3,8 +3,9 @@ FROM node:22-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY tsconfig.json ./
+COPY tsconfig.json tsconfig.app.json ./
 COPY src ./src
+COPY web ./web
 RUN npm run build
 
 FROM node:22-slim

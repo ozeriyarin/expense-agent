@@ -1,6 +1,7 @@
 # Spec: dashboard as a Telegram Mini App (v14)
 
-Status: draft, waiting for the owner's approval and the open questions below. Roadmap item 4, after item 10 (v13).
+Status: approved 2026-12-14 with Q1–Q3 as recommended (own SVG; menu button and `/dashboard`; the whole allow-list).
+Roadmap item 4, after item 10 (v13).
 Owner's choices 2026-12-14: a Telegram Mini App (changes D13, "no web UI in v6"), and the first version shows all
 four views: year by month, blocks → labels → rows, budget vs actual, label trends.
 
@@ -54,6 +55,11 @@ check in `src/app/auth.ts`. Page: plain TypeScript compiled by the existing `tsc
 (DOM lib) into `dist/app/`, charts drawn as inline SVG by our own code. No framework, no new runtime dependency.
 (Open question Q1.)
 
+Built 2026-12-14 with three small changes: the page script builds into `dist/web/` (so it never mixes with the
+server's `dist/app/`); `/api/trend` takes `year=` instead of `from`/`to` (the view is always one year against the one
+before); the CSP allows inline styles (`style-src 'self' 'unsafe-inline'`) in case Telegram's script sets any; the
+page itself writes none, and every text goes in with textContent.
+
 ## D7 What stays out of v1
 Editing labels, budgets or rules from the page (the chat does that); export; any page outside Telegram; more than
 the two workbook years (2025, 2026).
@@ -62,7 +68,7 @@ the two workbook years (2025, 2026).
 No model calls. Cloud Run serves a few requests a day inside the free tier. The month's API spend stays at about
 1.47 USD of the 2 USD soft cap; this spec adds nothing to it.
 
-## Open questions for the owner
+## Questions (answered 2026-12-14: all three as recommended)
 - **Q1 Charts.** Recommended: our own SVG (bars and lines only, no dependency, full control of right-to-left).
   Alternative: Chart.js (one dependency, about 200 KB, nicer tooltips, harder to make right to left).
 - **Q2 How it opens.** Recommended: both the menu button and `/dashboard`. Alternative: only `/dashboard`.

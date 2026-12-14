@@ -38,7 +38,7 @@ class ChatBrain implements Provider {
   }
 }
 
-async function setup(intents: Record<string, Partial<Intent>>, reject: string[] = [], ledger: Ledger = new Map(), refreshLedger?: () => Promise<unknown>) {
+async function setup(intents: Record<string, Partial<Intent>>, reject: string[] = [], ledger: Ledger = new Map(), refreshLedger?: () => Promise<unknown>, dashboardUrl?: string) {
   const db = await openDb(":memory:");
   const brain = new ChatBrain(intents, reject);
   const rung = { provider: "fake" as const, model: "fake-cheap", maxRetries: 0, timeoutMs: 1000, backoffMs: 1 };
@@ -50,7 +50,7 @@ async function setup(intents: Record<string, Partial<Intent>>, reject: string[] 
   const exports = new MemoryStore();
   const chat = createChat({ db, core, tg, taxonomy, cached: "ref", allowed: new Map([[OWNER, "owner"]]), today: () => "2026-11-20", ledger, refreshLedger,
     onApproveMonth: async (month) => { approved.push(month); return `${month} closed`; },
-    exports, onRunMonth: async (month) => { runs.push(month); return `${month} ran`; } });
+    exports, onRunMonth: async (month) => { runs.push(month); return `${month} ran`; }, ...(dashboardUrl && { dashboardUrl }) });
   let n = 0;
   const say = (text: string, from = OWNER) => chat.handle({ update_id: ++n, message: { message_id: n, chat: { id: 5 }, from: { id: from }, text } });
   const tap = (data: string, messageId = 1) => chat.handle({ update_id: ++n, callback_query: { id: `cb${n}`, from: { id: OWNER }, message: { message_id: messageId, chat: { id: 5 } }, data } } as TgUpdate);
@@ -111,7 +111,7 @@ describe("help and the / menu (spec v9 H1-H3)", () => {
       expect({ slash: c.slash, calls: brain.calls }).toEqual({ slash: c.slash, calls: [] });
       expect(tg.sent.length).toBeGreaterThan(0);
     }
-    expect(menuCommands("2026").map((m) => m.command)).toEqual(["detail", "budget", "budgets", "questions", "compare", "rules", "newrule", "help"]);
+    expect(menuCommands("2026").map((m) => m.command)).toEqual(["detail", "dashboard", "budget", "budgets", "questions", "compare", "rules", "newrule", "help"]);
     expect(menuCommands("2026").every((m) => /^[a-z]+$/.test(m.command) && m.description.length <= 256)).toBe(true);
     const { tg, say } = await setup({});
     for (const t of ["עזרה", "?", "מה אפשר", "/help", "/start", "/start@SomeBot"]) await say(t);
@@ -121,6 +121,19 @@ describe("help and the / menu (spec v9 H1-H3)", () => {
     await say("/detail");
     expect(tg.sent.at(-1)!.text).toMatch(/^כתבו "פירוט"/);
     expect(fromSlash("/budget@SomeBot אוקטובר", "2026")).toBe("תקציב אוקטובר");
+  });
+
+  it("\"דשבורד\" and /dashboard answer with a button that opens the Mini App; with no address they say so (spec v14 D3)", async () => {
+    const url = "https://example.test/app";
+    const { brain, tg, say } = await setup({}, [], new Map(), undefined, url);
+    await say("דשבורד");
+    await say("/dashboard");
+    expect(tg.appButtons.map((b) => [b.chatId, b.url])).toEqual([[5, url], [5, url]]);
+    expect(brain.calls).toEqual([]);
+    const pc = await setup({});
+    await pc.say("/dashboard");
+    expect(pc.tg.appButtons).toEqual([]);
+    expect(pc.tg.sent.at(-1)!.text).toContain("בענן");
   });
 });
 

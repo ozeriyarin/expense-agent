@@ -13,7 +13,8 @@ Env: TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS ("id:name,id:name"), EXPENSE_DAT
 
 ## npm start (src/cli/cloud.ts)
 The Cloud Run entry (spec v6-deploy): `node dist/cli/cloud.js`. Every value comes from the environment; secrets are
-mounted from Secret Manager by the deploy script. Cloud Run sets PORT.
+mounted from Secret Manager by the deploy script. Cloud Run sets PORT. At start it also sets the dashboard menu button
+(`SERVICE_URL/app`) for every allowed user; `npm run build` builds the server and the page (`dist/web/`).
 ```
 Telegram   TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, TELEGRAM_ALLOWED_USERS
 Database   DATABASE_URL (Turso), DATABASE_AUTH_TOKEN

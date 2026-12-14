@@ -57,6 +57,8 @@ export interface ChatDeps {
   onRunMonth?: (month: string, chatId: number) => Promise<string>;
   /** 📗 taps on next year's file: "make", "ok" or "no"; returns the text the tapped message becomes. */
   onYear?: (op: string, year: number, chatId: number) => Promise<string>;
+  /** The dashboard's address (spec v14 D3); missing on the PC bot, which has no page to open. */
+  dashboardUrl?: string;
   log?: (event: string, data: Record<string, unknown>) => void;
 }
 
@@ -343,6 +345,11 @@ ${result.count} קבצים ל${monthName(month)}. שלחו את הבאים, או
     const text = fromSlash(raw, year);
     if (text === null) { await deps.tg.sendMessage(chatId, "כתבו \"פירוט\" ואחריו שורה או בלוק, ואפשר גם חודש: \"פירוט מסעדות נובמבר\"."); return; }
     if (text === "שאלות" || text === "/questions") { await sendQuestions(chatId); return; }
+    if (/^ה?דשבורד[?!.]*$/.test(text.trim())) {
+      if (deps.dashboardUrl) await deps.tg.sendAppButton(chatId, "📊 הדשבורד: השנה, החודש, התקציב והמגמות.", "📊 פתיחה", deps.dashboardUrl);
+      else await deps.tg.sendMessage(chatId, "הדשבורד נפתח רק מהבוט בענן.");
+      return;
+    }
     if (text === "חוק חדש" || text === "/newrule") { await rules.askPattern(chatId); return; }
     const rulesCmd = /^(?:חוקים|\/rules)(?:\s+(.+))?$/.exec(text);
     if (rulesCmd) { await rules.list(chatId, (rulesCmd[1] ?? "").trim()); return; }

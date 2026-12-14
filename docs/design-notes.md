@@ -282,7 +282,20 @@ section per module; each note names its file and function.
   - `POST /tasks/month`: Cloud Tasks, run the month for a chat (▶).
   - `POST /tasks/approve`: Cloud Tasks, approve the month (✓).
   - `POST /tasks/remind`: Cloud Scheduler, the reminder on the 1st.
-  - Every /tasks call needs a Google OIDC token; anything else is 404.
+  - Every /tasks call needs a Google OIDC token.
+  - `GET /app`, `/app/style.css`, `/app/<name>.js`: the dashboard page (spec v14), no data in it, served with a CSP.
+  - `GET /api/year|month|detail|trend`: the dashboard's read-only JSON; each call needs a valid Telegram initData
+    in the `x-telegram-init-data` header from a user on TELEGRAM_ALLOWED_USERS, else 401 with no body.
+  - Anything else is 404.
+
+## app (src/app/, web/)
+- Module: the dashboard Mini App (spec v14). `auth.ts` checks initData: secret = HMAC-SHA256 of the bot token with
+  the key "WebAppData"; hash = hex HMAC-SHA256 of the data-check-string (every field but `hash`, sorted, `key=value`
+  joined by line feeds) with that secret, compared in constant time; newer clients add a `signature` field, so the
+  string with it is tried first, then without it; then `auth_date` under an hour old and `user.id` on the allow-list; `api.ts` answers from the same functions as the chat (periodTotals, monthDetail, budgetsFor +
+  compareMonth), never writes; `routes.ts` serves the page and the API; `page.ts` holds the HTML and CSS.
+- The page script lives in `web/` (DOM types), built by `tsconfig.app.json` into `dist/web/`; charts are our own SVG
+  (`web/charts.ts`, right to left, pure geometry with tests). `/dashboard` and the menu button open it.
 
 ## store (src/store/index.ts)
 - `Store`: where files live (spec v6-deploy D1): a local folder on the PC, a GCS bucket or the OneDrive app folder in

@@ -1,4 +1,6 @@
 // npm start: the Cloud Run entry (spec v6-deploy); environment in docs/cli.md
+import { appApi } from "../app/api.js";
+import { appRoutes, loadScripts } from "../app/routes.js";
 import { cachedBlock } from "../categorize/prompt.js";
 import { createChat, israelToday } from "../chat/index.js";
 import { menuCommands } from "../chat/commands.js";
@@ -65,8 +67,21 @@ const actions = monthActions({
   afterApprove: () => workbooks.load(),
   beforeRun: () => workbooks.refresh(),
 });
+// The dashboard Mini App (spec v14): same service, same allow-list; a failed menu button only loses the button.
+const dashboardUrl = `${serviceUrl.replace(/\/+$/, "")}/app`;
+for (const chatId of allowed.keys()) {
+  await tg.setMenuButton(chatId, "📊 דשבורד", dashboardUrl).catch((e: unknown) => log("telegram.menu_button_failed", { message: String(e) }));
+}
+const scripts = await loadScripts(new URL("../web/", import.meta.url));
+if (!scripts.has("main.js")) log("app.page_missing", {});
+const app = appRoutes({
+  api: appApi({ db, ledger, terms: workbooks.terms, today: () => israelToday(), refreshLedger: () => workbooks.refresh() }),
+  botToken: need("TELEGRAM_BOT_TOKEN"), allowed, scripts, log,
+});
+
 // ▶ and ✓ only queue a task and answer at once (D4); the task request runs the work and replies in the chat.
 const chat = createChat({
+  dashboardUrl,
   db, core, tg, taxonomy, cached: cachedBlock(taxonomy, examples), allowed, today: () => israelToday(), ledger, terms: workbooks.terms,
   refreshLedger: () => workbooks.refresh(), exports, log, ...queuedMonthHooks((task) => queue.enqueue(task), log),
   // 📗 next year's file: one read and one write, small enough to answer in the tap itself (spec v8 Y2).
@@ -80,6 +95,7 @@ const handler = createHandler({
   verifyTaskToken: oidcVerifier({ audience: serviceUrl, invoker }),
   tasks: taskRunners(actions, tg, ownerChat, log),
   log,
+  app,
 });
 const port = Number(process.env["PORT"] ?? 8080);
 serve(handler, port, log);
