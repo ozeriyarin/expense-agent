@@ -1,4 +1,4 @@
-// Chart geometry for the dashboard (spec v14 D6), drawn by main.ts; right to left, index 0 at the right edge.
+// Chart geometry for the dashboard (spec v14 D6), drawn by main.ts; left to right, index 0 at the left edge (Yarin 2026-12-15).
 
 export interface Box { width: number; height: number; pad: number }
 export interface Bar { index: number; series: number; x: number; y: number; w: number; h: number; value: number }
@@ -12,10 +12,10 @@ export function niceMax(values: ReadonlyArray<number | null>): number {
   return ([1, 2, 5, 10].map((m) => m * p).find((v) => v >= max) ?? 10 * p);
 }
 
-/** The x center of slot `index` of `count`, right to left. */
+/** The x center of slot `index` of `count`, left to right. */
 export function slotX(index: number, count: number, box: Box): number {
   const slot = (box.width - 2 * box.pad) / Math.max(1, count);
-  return box.width - box.pad - slot * (index + 0.5);
+  return box.pad + slot * (index + 0.5);
 }
 
 /** Grouped bars: `series[s][i]` is series s at slot i; null and negative values draw no bar. */
@@ -28,8 +28,8 @@ export function groupedBars(series: ReadonlyArray<ReadonlyArray<number | null>>,
   series.forEach((values, s) => values.forEach((value, index) => {
     if (value === null || !(value > 0)) return;
     const h = (Math.min(value, top) / top) * plot;
-    // Series 0 sits rightmost in its slot, so the group reads right to left too.
-    const x = slotX(index, count, box) + slot * 0.4 - w * (s + 1);
+    // Series 0 sits leftmost in its slot, so the group reads left to right too.
+    const x = slotX(index, count, box) - slot * 0.4 + w * s;
     out.push({ index, series: s, x, y: box.pad + plot - h, w, h, value });
   }));
   return out;

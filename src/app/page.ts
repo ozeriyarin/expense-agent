@@ -52,7 +52,7 @@ button, select { font: inherit; color: inherit; }
 .line.s3 { stroke-dasharray: 4 3; }
 .dot { stroke: none; }
 .tap { cursor: pointer; }
-.legend { display: flex; gap: 14px; justify-content: center; font-size: 13px; margin: 4px 0 10px; }
+.legend { display: flex; flex-direction: row-reverse; gap: 14px; justify-content: center; font-size: 13px; margin: 4px 0 10px; }
 .legend .k { fill: none; stroke: none; }
 .legend .k::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-inline-end: 4px; background: currentColor; vertical-align: middle; }
 .legend .s0 { color: var(--accent); } .legend .s1 { color: var(--good); } .legend .s2 { color: var(--save); } .legend .s3 { color: var(--hint); }

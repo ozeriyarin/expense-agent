@@ -295,7 +295,7 @@ section per module; each note names its file and function.
   string with it is tried first, then without it; then `auth_date` under an hour old and `user.id` on the allow-list; `api.ts` answers from the same functions as the chat (periodTotals, monthDetail, budgetsFor +
   compareMonth), never writes; `routes.ts` serves the page and the API; `page.ts` holds the HTML and CSS.
 - The page script lives in `web/` (DOM types), built by `tsconfig.app.json` into `dist/web/`; charts are our own SVG
-  (`web/charts.ts`, right to left, pure geometry with tests). `/dashboard` and the menu button open it.
+  (`web/charts.ts`, months left to right since 2026-12-15 (Yarin), the page text stays right to left; pure geometry with tests). `/dashboard` and the menu button open it.
 
 ## store (src/store/index.ts)
 - `Store`: where files live (spec v6-deploy D1): a local folder on the PC, a GCS bucket or the OneDrive app folder in

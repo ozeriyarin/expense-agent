@@ -8,9 +8,15 @@ describe("dashboard chart geometry (spec v14 D6)", () => {
     expect([niceMax([]), niceMax([null, 0]), niceMax([7]), niceMax([130]), niceMax([4200, null]), niceMax([10000])]).toEqual([1, 1, 10, 200, 5000, 10000]);
   });
 
-  it("puts slot 0 at the right edge (right to left)", () => {
-    expect(slotX(0, 2, box)).toBe(85);
-    expect(slotX(1, 2, box)).toBe(35);
+  it("puts slot 0 at the left edge (left to right)", () => {
+    expect(slotX(0, 2, box)).toBe(35);
+    expect(slotX(1, 2, box)).toBe(85);
+  });
+
+  it("puts series 0 leftmost in its slot", () => {
+    const [a, b] = groupedBars([[10], [10]], box, 10);
+    expect(a!.x).toBeLessThan(b!.x);
+    expect(a!.x).toBeGreaterThanOrEqual(box.pad);
   });
 
   it("draws no bar for null, zero or negative values and scales the rest to the top", () => {
