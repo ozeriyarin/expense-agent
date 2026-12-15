@@ -1,6 +1,6 @@
 # Spec: dashboard as a Telegram Mini App (v14)
 
-Status: approved 2026-12-14 with Q1–Q3 as recommended (own SVG; menu button and `/dashboard`; the whole allow-list).
+Status: done 2026-12-15 (deployed, phone check passed); approved 2026-12-14 with Q1–Q3 as recommended (own SVG; menu button and `/dashboard`; the whole allow-list).
 Roadmap item 4, after item 10 (v13).
 Owner's choices 2026-12-14: a Telegram Mini App (changes D13, "no web UI in v6"), and the first version shows all
 four views: year by month, blocks → labels → rows, budget vs actual, label trends.
